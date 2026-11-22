@@ -1,0 +1,25 @@
+{
+  "method": "production-optimized adaptive correspondence anchors",
+  "parameters": {
+    "dynamic_anchor_count": 4,
+    "dynamic_temporal_lags": 2,
+    "dynamic_radius": 1,
+    "fixed_anchor_count": 8,
+    "fixed_temporal_lags": 3,
+    "fixed_radius": 2,
+    "fixed_gate_sigma": 0.5,
+    "late_guard_step": 35,
+    "late_guard_layer": 25,
+    "route_policy": "adaptive",
+    "route_margin_high": 0.35,
+    "route_margin_low": 0.15,
+    "production_optimized": true,
+    "sta_only": false
+  },
+  "total_steps": 50,
+  "model_calls": 100,
+  "attention_calls": 3000,
+  "denoise_seconds": 160.5221236339994,
+  "runner_wall_seconds": 287.56109001000004,
+  "steps": {}
+}

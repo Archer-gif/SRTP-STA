@@ -1,5 +1,7 @@
 # 复现说明
 
+完整的逐步命令清单见 [COMMANDS.md](COMMANDS.md)；本文保留环境说明、参数含义和复现实验注意事项。
+
 ## 1. 环境
 
 实验原机为 NVIDIA A800 80 GB、Python 3.12、PyTorch `2.13.0+cu132`、BF16；完整生成使用 Linux、单 GPU、Wan2.1-T2V-1.3B。历史 Wan2.1 仓库的精确 commit 没有保存，因此新克隆的官方代码可能需要适配本仓库的 monkey-patch。**A800 不是运行前提**；RTX PRO 6000 等新卡应选择与其架构、驱动兼容的 PyTorch/CUDA 和 `flash_attn` 构建，重新进行正确性与速度测试，不能直接对比旧 A800 秒数。
@@ -24,6 +26,46 @@ python scripts/check_environment.py
 
 `scripts/check_environment.py` 会显示 GPU 名称、CUDA 能力、BF16 和 FlexAttention 是否可用，并检查 Wan 源码及模型目录。真实推理还需在新机器上至少完成一次小样本运行，以检查第三方依赖及编译兼容性。
 
+### RTX PRO 6000 Blackwell 专用环境
+
+RTX PRO 6000 Blackwell 的 compute capability 是 `(12, 0)`。项目已提供独立的 STA 环境，不要复用或升级 `UniVTAC`：
+
+```text
+Python: /home/wyq/miniconda3/envs/STA-Blackwell/bin/python
+PyTorch: 2.7.0+cu128
+Triton: 3.5.1
+CUDA wheel: 12.8（由驱动 580.x 提供运行时兼容）
+```
+
+运行 STA 时显式指定该解释器；`scripts/run_reproduction.sh` 会把 STA 根目录加入 `PYTHONPATH`，从而加载 `sitecustomize.py`。它只在 Triton 3.5+ 的 STA 进程中启用兼容层，清理 PyTorch 2.7 的 Triton 探测缓存，并将 TorchInductor 编译线程默认设为 1。后者绕过 PyTorch 2.7 与 Triton 3.5 子进程返回值的 `RLock` pickle 问题，只影响首次编译，不影响生成后的 kernel 执行速度。
+
+```bash
+export PYTHON_BIN=/home/wyq/miniconda3/envs/STA-Blackwell/bin/python
+export WAN_REPO=/path/to/Wan2.1
+export CKPT_DIR=/path/to/Wan2.1-T2V-1.3B
+"$PYTHON_BIN" scripts/check_environment.py
+bash scripts/run_reproduction.sh adaptive
+```
+
+Flex/Triton 编译缓存必须与旧环境分开，例如：
+
+```bash
+export TORCHINDUCTOR_CACHE_DIR=/tmp/sta-blackwell-inductor
+```
+
+验证动态 TC-STA launcher：
+
+```bash
+PYTHONPATH="$PWD:$PWD/correspondence_sta_experiment/code" \
+TORCHINDUCTOR_CACHE_DIR=/tmp/sta-blackwell-benchmark \
+CUDA_VISIBLE_DEVICES=2 "$PYTHON_BIN" \
+correspondence_sta_experiment/code/benchmark_reference_vs_fast_4080.py \
+  --strategy sta_calibration_50/strategies/sta_strategy_mse_0p02.json \
+  --warmup 0 --repeats 1
+```
+
+在 RTX PRO 6000 Blackwell 上，当前一次频率加权 smoke benchmark 的结果为：所有可见 mask 相等、最大输出绝对误差 `0`，参考路径 `32.43 ms`、fast path `26.21 ms`，加权节省 `19.17%`。这是一组编译完成后的单次样本，应在目标机器空闲时用多次 warmup/repeat 重新测量后再作为正式结论。
+
 ## 2. 运行推理
 
 仓库提供了平台路径可配置的入口。默认读取 `./Wan2.1` 与 `./models/Wan2.1-T2V-1.3B`；其他路径可通过环境变量覆盖：
@@ -44,7 +86,18 @@ bash scripts/run_reproduction.sh adaptive
 
 不要在 `export` 后直接复制示例 `/path/to/...` 而不替换；如使用仓库内默认目录，可省略前四个路径变量。四条命令会分别生成 `full.mp4`、`sta.mp4`、`tc_sta.mp4`、`adaptive.mp4`、各自的 `*.wall_seconds.txt` 和日志；后三种另有 `*.attention.json`。固定参数是 832×480、81 帧、50 步、CFG 6、shift 8。单个 50 步视频可能需要数分钟，并在首次 FlexAttention 调用时编译较久。全部四种模式必须在同一 prompt、seed、模型和机器上比较。
 
-`sta` 与 `tc_sta` 使用 `sta_calibration_50/strategies/sta_strategy_mse_0p1.json`；`adaptive` 使用 `adaptive_multiroute_experiment/strategy_energy_safe.json`。`sta` 在默认脚本中开启 production 路径，仅用于公平计时；`tc_sta` 默认关闭诊断同步，算法参数仍为 Top-1、Top-4/8、`0.5σ` gate、后期保护；`adaptive` 启用 Top-1/2/3 阈值 `0.35/0.15` 和 production 路径。若需要逐层路线直方图，请直接调用 `run_correspondence_wan.py` 并移除 `--production-optimized`；这会影响耗时。
+`sta` 与 `tc_sta` 使用 `sta_calibration_50/strategies/sta_strategy_mse_0p1.json`；`adaptive` 使用 `adaptive_multiroute_experiment/strategy_energy_safe.json`。`sta` 在默认脚本中开启 production 路径，仅用于公平计时；`tc_sta` 默认关闭诊断同步，算法参数仍为 Top-1、Top-4/8、`0.5σ` gate、后期保护；`adaptive` 前 35 步使用 `0.35/0.15`，后 15 步使用 `0.08/0.02`，并启用 production 路径。若需要逐层路线直方图，请直接调用 `run_correspondence_wan.py` 并移除 `--production-optimized`；这会影响耗时。
+
+`tc_sta` 和 `adaptive` 的可移植入口默认启用 `--fast-path`：它使用按实际 local-head 数量分桶、融合 QKV 打包/回写，并保持与参考路径相同的可见 tile 集合。Adaptive 默认启用 `REUSE_CFG_ROUTES=1`：每个 step/layer 只在第一个 CFG 分支计算一次动态路由，第二个分支直接复用已构造的 mask。固定 prompt、seed 的回归结果显示画质变化很小；如需逐分支路由，可设置 `REUSE_CFG_ROUTES=0`。Full、STA、TC-STA 不读取此开关。
+
+例如，先用同一 seed 做一次 Adaptive 的速度/质量对照：
+
+```bash
+REUSE_CFG_ROUTES=0 bash scripts/run_reproduction.sh adaptive
+bash scripts/run_reproduction.sh adaptive
+```
+
+两次运行的 `adaptive.attention.json` 会记录 `route_cache_hits`；50 步、CFG 双分支且每层均为局部路由时，预期接近一次 denoising 过程的一半 attention layer 调用数。实际节省比例仍需以目标 GPU 的 `*.wall_seconds.txt` 为准。
 
 `correspondence_sta_experiment/run_victorian_benchmark.sh` 和 `adaptive_multiroute_experiment/run_*.sh` 是原服务器使用的历史脚本，硬编码了 `/root/wan_srtp`、旧 Python 路径及模型路径。新机器优先用 `scripts/run_reproduction.sh`。
 

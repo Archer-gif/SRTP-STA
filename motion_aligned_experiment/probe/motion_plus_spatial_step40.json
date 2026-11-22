@@ -1,0 +1,277 @@
+{
+  "probe_steps": [
+    40
+  ],
+  "probe_layers": [
+    5,
+    15,
+    25
+  ],
+  "confidence_margins": [
+    0.02
+  ],
+  "model_calls": 81,
+  "rows": [
+    {
+      "step": 40,
+      "layer": 5,
+      "grid": [
+        21,
+        30,
+        52
+      ],
+      "methods": {
+        "static_2x2x2": {
+          "relative_mse": 0.2803387985847382,
+          "tile_relative_mse_mean": 0.45102086663246155,
+          "tile_relative_mse_p95": 1.68427574634552,
+          "milliseconds": 2645.5204249998587,
+          "final_qk_pairs": 154440000
+        },
+        "progressive_late": {
+          "relative_mse": 0.2090115829188506,
+          "tile_relative_mse_mean": 0.3940606713294983,
+          "tile_relative_mse_p95": 1.7679859399795532,
+          "milliseconds": 461.5968079999675,
+          "final_qk_pairs": 162241200
+        },
+        "motion_plus_spatial": {
+          "relative_mse": 0.20820517441782763,
+          "tile_relative_mse_mean": 0.39288780093193054,
+          "tile_relative_mse_p95": 1.7679859399795532,
+          "milliseconds": 281.32099800018295,
+          "final_qk_pairs": 162255600,
+          "candidate_qk_pairs": 183456,
+          "candidate_histogram": [
+            182,
+            6,
+            40,
+            5,
+            115,
+            151,
+            8,
+            118,
+            58,
+            1540,
+            4329
+          ]
+        },
+        "motion_margin_0.02": {
+          "relative_mse": 0.28924113006335056,
+          "tile_relative_mse_mean": 0.4617530405521393,
+          "tile_relative_mse_p95": 1.7089176177978516,
+          "milliseconds": 222.63427500001853,
+          "final_qk_pairs": 154440000,
+          "offset_histogram": [
+            9,
+            28,
+            20,
+            30,
+            377,
+            30,
+            9,
+            20,
+            23
+          ]
+        },
+        "oracle_9_offsets": {
+          "relative_mse": 0.2609926453569058,
+          "tile_relative_mse_mean": 0.42237362265586853,
+          "tile_relative_mse_p95": 1.586737871170044,
+          "milliseconds_sum": 44.17260599984729,
+          "offset_histogram": [
+            1626,
+            68,
+            229,
+            437,
+            310,
+            1298,
+            533,
+            1007,
+            1044
+          ]
+        },
+        "oracle_progressive_plus_offsets": {
+          "relative_mse": 0.18753720078847755,
+          "tile_relative_mse_mean": 0.3518593907356262,
+          "tile_relative_mse_p95": 1.5222687721252441,
+          "progressive_tile_fraction": 0.6631563305854797
+        }
+      }
+    },
+    {
+      "step": 40,
+      "layer": 15,
+      "grid": [
+        21,
+        30,
+        52
+      ],
+      "methods": {
+        "static_2x2x2": {
+          "relative_mse": 0.2871644090420872,
+          "tile_relative_mse_mean": 0.35460466146469116,
+          "tile_relative_mse_p95": 0.7330488562583923,
+          "milliseconds": 4.033626999898843,
+          "final_qk_pairs": 154440000
+        },
+        "progressive_late": {
+          "relative_mse": 0.24615431520465422,
+          "tile_relative_mse_mean": 0.30828019976615906,
+          "tile_relative_mse_p95": 0.6604369282722473,
+          "milliseconds": 5.855293999957212,
+          "final_qk_pairs": 162550800
+        },
+        "motion_plus_spatial": {
+          "relative_mse": 0.24458433657089823,
+          "tile_relative_mse_mean": 0.30635109543800354,
+          "tile_relative_mse_p95": 0.652351438999176,
+          "milliseconds": 6.074738000052093,
+          "final_qk_pairs": 162770400,
+          "candidate_qk_pairs": 183456,
+          "candidate_histogram": [
+            124,
+            24,
+            104,
+            107,
+            108,
+            172,
+            68,
+            181,
+            166,
+            447,
+            5051
+          ]
+        },
+        "motion_margin_0.02": {
+          "relative_mse": 0.28709248991754693,
+          "tile_relative_mse_mean": 0.35472553968429565,
+          "tile_relative_mse_p95": 0.7355296611785889,
+          "milliseconds": 4.596607999928892,
+          "final_qk_pairs": 154440000,
+          "offset_histogram": [
+            12,
+            7,
+            15,
+            62,
+            350,
+            58,
+            6,
+            21,
+            15
+          ]
+        },
+        "oracle_9_offsets": {
+          "relative_mse": 0.27163242533121007,
+          "tile_relative_mse_mean": 0.3338431119918823,
+          "tile_relative_mse_p95": 0.6811691522598267,
+          "milliseconds_sum": 37.05710899976111,
+          "offset_histogram": [
+            1408,
+            54,
+            131,
+            1119,
+            261,
+            1369,
+            652,
+            662,
+            896
+          ]
+        },
+        "oracle_progressive_plus_offsets": {
+          "relative_mse": 0.23547800304061686,
+          "tile_relative_mse_mean": 0.2922821640968323,
+          "tile_relative_mse_p95": 0.6164021492004395,
+          "progressive_tile_fraction": 0.650946319103241
+        }
+      }
+    },
+    {
+      "step": 40,
+      "layer": 25,
+      "grid": [
+        21,
+        30,
+        52
+      ],
+      "methods": {
+        "static_2x2x2": {
+          "relative_mse": 0.2602995627560888,
+          "tile_relative_mse_mean": 0.4313298761844635,
+          "tile_relative_mse_p95": 1.1881023645401,
+          "milliseconds": 4.0383919999840145,
+          "final_qk_pairs": 154440000
+        },
+        "progressive_late": {
+          "relative_mse": 0.17635195714610577,
+          "tile_relative_mse_mean": 0.3221091330051422,
+          "tile_relative_mse_p95": 0.9507514238357544,
+          "milliseconds": 5.778221999889865,
+          "final_qk_pairs": 162468000
+        },
+        "motion_plus_spatial": {
+          "relative_mse": 0.17641106785627989,
+          "tile_relative_mse_mean": 0.3217315971851349,
+          "tile_relative_mse_p95": 0.9483394622802734,
+          "milliseconds": 5.990974999804166,
+          "final_qk_pairs": 162619200,
+          "candidate_qk_pairs": 183456,
+          "candidate_histogram": [
+            86,
+            14,
+            51,
+            52,
+            62,
+            103,
+            30,
+            103,
+            85,
+            636,
+            5330
+          ]
+        },
+        "motion_margin_0.02": {
+          "relative_mse": 0.2603983975428516,
+          "tile_relative_mse_mean": 0.4309796094894409,
+          "tile_relative_mse_p95": 1.1905015707015991,
+          "milliseconds": 4.570889999968131,
+          "final_qk_pairs": 154440000,
+          "offset_histogram": [
+            15,
+            17,
+            17,
+            49,
+            358,
+            45,
+            10,
+            18,
+            17
+          ]
+        },
+        "oracle_9_offsets": {
+          "relative_mse": 0.25026667117128065,
+          "tile_relative_mse_mean": 0.4159548282623291,
+          "tile_relative_mse_p95": 1.1458892822265625,
+          "milliseconds_sum": 37.093689000130325,
+          "offset_histogram": [
+            1558,
+            67,
+            228,
+            730,
+            399,
+            1431,
+            487,
+            818,
+            834
+          ]
+        },
+        "oracle_progressive_plus_offsets": {
+          "relative_mse": 0.17073447631985683,
+          "tile_relative_mse_mean": 0.3147907257080078,
+          "tile_relative_mse_p95": 0.9224898815155029,
+          "progressive_tile_fraction": 0.8321123719215393
+        }
+      }
+    }
+  ]
+}

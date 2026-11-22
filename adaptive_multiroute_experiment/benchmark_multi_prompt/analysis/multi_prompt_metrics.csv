@@ -1,0 +1,4 @@
+name,prompt,rmse_8bit,psnr_db,ssim_to_full,temporal_ssim,full_wall_seconds,adaptive_wall_seconds,adaptive_denoise_seconds,wall_speedup_percent
+sports_car,A red sports car drives quickly from left to right while the camera pans to follow it.,53.77322581409009,13.519481803727725,0.5921044110762308,0.6818190072601349,308.26,292.76,160.203285435,5.028222928696557
+station_walk,A woman in a red coat walks through a crowded train station while the camera tracks beside her and people briefly occlude her.,55.60075841153158,13.229189298010333,0.5176008398690195,0.7186681115894369,313.87,292.72,160.5221236339994,6.738458597508512
+ocean_lighthouse,"The camera flies low over detailed ocean waves toward a white lighthouse during sunrise, with reflections moving across the water.",31.52864153141404,18.15669843293485,0.6594005759504984,0.8680315949871058,311.03,292.62,160.51933850099977,5.9190431791145475

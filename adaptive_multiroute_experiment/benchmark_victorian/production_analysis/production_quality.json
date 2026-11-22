@@ -1,0 +1,34 @@
+{
+  "quality_vs_full": {
+    "STA 0.1": {
+      "rmse_8bit": 51.8223848381421,
+      "psnr_db": 13.840455706538524,
+      "ssim_to_full": 0.5297898387610804,
+      "temporal_ssim": 0.9496696215277668
+    },
+    "TC-STA": {
+      "rmse_8bit": 43.74263330836405,
+      "psnr_db": 15.312705127985724,
+      "ssim_to_full": 0.5873710916885421,
+      "temporal_ssim": 0.9621059420773836
+    },
+    "Adaptive debug": {
+      "rmse_8bit": 43.322144770764325,
+      "psnr_db": 15.39660462235106,
+      "ssim_to_full": 0.5932081829325483,
+      "temporal_ssim": 0.9631869282393668
+    },
+    "Adaptive production": {
+      "rmse_8bit": 43.168648653420924,
+      "psnr_db": 15.427434533421799,
+      "ssim_to_full": 0.5937786955088299,
+      "temporal_ssim": 0.962810686047644
+    }
+  },
+  "production_vs_debug": {
+    "rmse_8bit": 8.798442910893382,
+    "psnr_db": 29.24268719986,
+    "ssim_to_full": 0.9577274849981561,
+    "temporal_ssim": 0.962810686047644
+  }
+}

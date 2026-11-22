@@ -10,6 +10,7 @@ from time import perf_counter
 import torch
 
 from correspondence_hybrid_flex import correspondence_hybrid_flex_attention
+from correspondence_hybrid_flex_fast import fast_correspondence_hybrid_flex_attention
 
 
 _sampling_step: ContextVar[int | None] = ContextVar("correspondence_step", default=None)
@@ -18,11 +19,17 @@ _sampling_step: ContextVar[int | None] = ContextVar("correspondence_step", defau
 @dataclass
 class CorrespondenceState:
     total_steps: int
+    cfg_batched: bool = False
     model_calls: int = 0
     attention_calls: int = 0
+    route_cache_hits: int = 0
     denoise_started_at: float | None = None
     denoise_finished_at: float | None = None
     step_metrics: dict[int, dict] = field(default_factory=dict)
+    # Optional per-step/layer route masks shared by the CFG branches.
+    # Kept on the generation state so a new generation never reuses stale
+    # geometry or prompt-specific routes.
+    route_cache: dict = field(default_factory=dict)
 
     @property
     def denoise_seconds(self) -> float | None:
@@ -40,28 +47,59 @@ def install_correspondence_attention(
     late_guard_step: int = 35, late_guard_layer: int = 25,
     route_policy: str = "top1", route_margin_high: float = 0.20,
     route_margin_low: float = 0.08,
+    late_route_step: int = -1,
+    late_route_margin_high: float | None = None,
+    late_route_margin_low: float | None = None,
     production_optimized: bool = False,
     sta_only: bool = False,
+    fast_path: bool = False,
+    reuse_cfg_routes: bool = False,
+    route_refresh_interval: int = 1,
+    cfg_batched: bool = False,
+    use_flash_dense: bool = False,
+    pool_in_float: bool = True,
+    dynamic_windows: tuple[tuple[int, int, int], ...] | None = None,
 ) -> CorrespondenceState:
     """Patch only Wan 1.3B self-attention; cross-attention stays official."""
     if total_steps <= 0:
         raise ValueError("total_steps must be positive")
+    if fast_path and not production_optimized:
+        raise ValueError("fast_path requires production_optimized")
+    if fast_path and sta_only:
+        raise ValueError("fast_path does not support sta_only")
+    if reuse_cfg_routes and not fast_path:
+        raise ValueError("reuse_cfg_routes requires fast_path")
+    if route_refresh_interval < 1:
+        raise ValueError("route_refresh_interval must be positive")
     model_class = model_module.WanModel
     attn_class = model_module.WanSelfAttention
     if getattr(model_class, "_correspondence_bridge_installed", False):
         raise RuntimeError("correspondence bridge is already installed")
 
     original_model_forward = model_class.forward
-    state = CorrespondenceState(total_steps=total_steps)
+    state = CorrespondenceState(total_steps=total_steps, cfg_batched=cfg_batched)
+    # Wan's text2video sampler reads this flag from the model instance.  Keep
+    # it on the class so the official model code remains untouched for all
+    # other tasks and is reset with the Python process.
+    model_class._correspondence_cfg_batched = bool(cfg_batched)
+    model_class._correspondence_skip_redundant_to = route_policy == "adaptive"
+    route_cache_enabled = reuse_cfg_routes or route_refresh_interval > 1
 
     def model_forward(self, *args, **kwargs):
         if getattr(self, "model_type", None) != "t2v":
             raise ValueError("correspondence bridge supports Wan T2V only")
         if len(self.blocks) != 30 or self.dim != 1536 or self.num_heads != 12:
             raise ValueError("correspondence bridge requires Wan2.1-T2V-1.3B")
-        step = state.model_calls // 2
+        step = state.model_calls if state.cfg_batched else state.model_calls // 2
         if step >= total_steps:
             raise RuntimeError("more WanModel calls than expected")
+        # By default only the CFG branches of the current denoising step share
+        # routes.  An explicit refresh interval may extend that reuse for an
+        # Adaptive ablation; clear at each refresh boundary to bound memory.
+        if route_cache_enabled and (
+                state.cfg_batched or state.model_calls % 2 == 0) and (
+                    step % route_refresh_interval == 0):
+            state.route_cache.clear()
         if state.model_calls == 0:
             state.denoise_started_at = perf_counter()
         for index, block in enumerate(self.blocks):
@@ -72,7 +110,8 @@ def install_correspondence_attention(
         finally:
             _sampling_step.reset(token)
         state.model_calls += 1
-        if state.model_calls == total_steps * 2:
+        expected_calls = total_steps if state.cfg_batched else total_steps * 2
+        if state.model_calls == expected_calls:
             state.denoise_finished_at = perf_counter()
         return result
 
@@ -81,13 +120,16 @@ def install_correspondence_attention(
         layer = getattr(self, "_correspondence_layer_index", None)
         if step is None or layer is None:
             raise RuntimeError("self-attention called outside tracked generation")
-        if x.ndim != 3 or x.shape[0] != 1 or x.shape[-1] != 1536:
-            raise ValueError("bridge requires batch-one [B,L,1536] input")
+        if x.ndim != 3 or x.shape[0] < 1 or x.shape[-1] != 1536:
+            raise ValueError("bridge requires [B,L,1536] input")
         grid = getattr(self, "_correspondence_token_grid", None)
         if grid is None:
             grid = tuple(int(value) for value in grid_sizes[0].tolist())
             self._correspondence_token_grid = grid
-        if tuple(grid_sizes.shape) != (1, 3) or prod(grid) != x.shape[1]:
+        if (grid_sizes.ndim != 2 or grid_sizes.shape[0] != x.shape[0]
+                or tuple(grid_sizes.shape[1:]) != (3,)
+                or not torch.all(grid_sizes == grid_sizes[0])
+                or prod(grid) != x.shape[1]):
             raise ValueError("padded or inconsistent token grid is unsupported")
         if ((not production_optimized and int(seq_lens[0]) != x.shape[1])
                 or self.num_heads != 12 or self.head_dim != 128):
@@ -102,20 +144,46 @@ def install_correspondence_attention(
         features = x.reshape(batch, *grid, x.shape[-1])
         late_guard_active = step >= late_guard_step and layer >= late_guard_layer
         effective_fixed_anchor_count = 0 if late_guard_active else fixed_anchor_count
-        method_options = {"dynamic_settings": ()} if sta_only else {}
-        result, diagnostics = correspondence_hybrid_flex_attention(
-            q, k, v, features, step=step, layer=layer, strategy=strategy,
-            token_grid=grid, anchor_count=dynamic_anchor_count,
-            temporal_lags=dynamic_temporal_lags, radius=dynamic_radius,
-            fixed_anchor_count=effective_fixed_anchor_count,
-            fixed_temporal_lags=fixed_temporal_lags, fixed_radius=fixed_radius,
-            fixed_gate_sigma=fixed_gate_sigma, route_policy=route_policy,
-            route_margin_high=route_margin_high,
-            route_margin_low=route_margin_low,
-            collect_diagnostics=not production_optimized,
-            production_optimized=production_optimized, **method_options)
+        if sta_only:
+            method_options = {"dynamic_settings": ()}
+        elif dynamic_windows:
+            method_options = {"dynamic_settings": dynamic_windows}
+        else:
+            method_options = {}
+        if fast_path:
+            result, diagnostics = fast_correspondence_hybrid_flex_attention(
+                q, k, v, features, step=step, layer=layer, strategy=strategy,
+                token_grid=grid, anchor_count=dynamic_anchor_count,
+                temporal_lags=dynamic_temporal_lags, radius=dynamic_radius,
+                fixed_anchor_count=effective_fixed_anchor_count,
+                fixed_temporal_lags=fixed_temporal_lags, fixed_radius=fixed_radius,
+                fixed_gate_sigma=fixed_gate_sigma, route_policy=route_policy,
+                route_margin_high=route_margin_high,
+                route_margin_low=route_margin_low,
+                late_route_step=late_route_step,
+                late_route_margin_high=late_route_margin_high,
+                late_route_margin_low=late_route_margin_low,
+                route_cache=(state.route_cache if route_cache_enabled else None),
+                route_refresh_interval=route_refresh_interval,
+                use_flash_dense=use_flash_dense,
+                pool_in_float=pool_in_float,
+                **method_options)
+        else:
+            result, diagnostics = correspondence_hybrid_flex_attention(
+                q, k, v, features, step=step, layer=layer, strategy=strategy,
+                token_grid=grid, anchor_count=dynamic_anchor_count,
+                temporal_lags=dynamic_temporal_lags, radius=dynamic_radius,
+                fixed_anchor_count=effective_fixed_anchor_count,
+                fixed_temporal_lags=fixed_temporal_lags, fixed_radius=fixed_radius,
+                fixed_gate_sigma=fixed_gate_sigma, route_policy=route_policy,
+                route_margin_high=route_margin_high,
+                route_margin_low=route_margin_low,
+                collect_diagnostics=not production_optimized,
+                production_optimized=production_optimized,
+                use_flash_dense=use_flash_dense, **method_options)
 
         state.attention_calls += 1
+        state.route_cache_hits += int(diagnostics.get("route_cache_hit", False))
         if production_optimized:
             return self.o(result.flatten(2))
         metric = state.step_metrics.setdefault(step, {

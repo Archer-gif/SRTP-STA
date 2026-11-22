@@ -121,15 +121,21 @@ def _tile_tokens(grid: Size3, tile: Size3, device: torch.device) -> list[Tensor]
     ]
 
 
-def _pool_tokens_by_tile(x: Tensor, grid: Size3, tile: Size3) -> Tensor:
+def _pool_tokens_by_tile(x: Tensor, grid: Size3, tile: Size3,
+                         *, accumulate_float: bool = True) -> Tensor:
     """Mean-pool Q or K *after* RoPE to [batch, heads, tiles, dim]."""
     batch, heads, _, _, _, dim = x.shape
     gt, gh, gw = grid
     dt, dh, dw = tile
-    return (x.reshape(batch, heads, gt, dt, gh, dh, gw, dw, dim)
+    pooled = (x.reshape(batch, heads, gt, dt, gh, dh, gw, dw, dim)
             .permute(0, 1, 2, 4, 6, 3, 5, 7, 8)
-            .reshape(batch, heads, gt * gh * gw, dt * dh * dw, dim)
-            .float().mean(-2))
+            .reshape(batch, heads, gt * gh * gw, dt * dh * dw, dim))
+    if accumulate_float:
+        return pooled.float().mean(-2)
+    # Adaptive routing only needs pooled BF16 Q/K for route selection.  Keeping
+    # the reduction in BF16 avoids a large upcast kernel on Blackwell; the
+    # returned FP32 tensor preserves the downstream score arithmetic.
+    return pooled.mean(-2).float()
 
 
 @torch.no_grad()

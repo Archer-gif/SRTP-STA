@@ -1,0 +1,41 @@
+{
+  "checks": {
+    "official_wan": true,
+    "wan_weights": true,
+    "wan_python": true,
+    "nvidia_smi": true,
+    "attention_bridge": true,
+    "saswa_grouped": true,
+    "vbench_code": true,
+    "vbench_python": true,
+    "manifest_6220": true,
+    "calibration_separate_from_vbench": true,
+    "disk_for_one_method_at_7mb": true,
+    "vbench_scoring_smoke_16": true,
+    "vbench_static_filter_smoke": true,
+    "sta_50step_calibrated": true
+  },
+  "all_launch_prerequisites": true,
+  "free_disk_gib": 49.2,
+  "estimated_video_gib_per_method_at_7mb": 40.5,
+  "space_for_one_method_at_7mb": true,
+  "space_for_four_methods_at_7mb": false,
+  "jobs_per_method": 6220,
+  "sta_prompt_count": 16,
+  "sta_completed_csv_count": 16,
+  "vbench_dimension_smoke": {
+    "passed": 16,
+    "required": 16
+  },
+  "vbench_static_filter_smoke": true,
+  "vbench_explicit_weight_cache": {
+    "raft": true,
+    "musiq": true,
+    "amt": true,
+    "grit": true,
+    "umt": true,
+    "viclip": true,
+    "tag2text": true
+  },
+  "note": "Full video suite and sufficient storage are separate gates."
+}

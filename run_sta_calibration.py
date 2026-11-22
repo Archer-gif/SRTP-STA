@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -38,7 +39,14 @@ def main() -> None:
     args.out_dir = args.out_dir.resolve()
     args.wan_repo = args.wan_repo.resolve()
     args.checkpoint = args.checkpoint.resolve()
-    args.python = args.python.resolve()
+    args.python = args.python.expanduser()
+    if not args.python.is_absolute():
+        executable = shutil.which(str(args.python))
+        if executable is None:
+            parser.error(f"Python executable not found: {args.python}")
+        args.python = Path(executable)
+    # Keep venv interpreter symlinks intact so subprocesses retain their site-packages.
+    args.python = args.python.absolute()
     args.bridge = args.bridge.resolve()
     prompts = [line.strip() for line in args.prompts.read_text(encoding="utf-8").splitlines()
                if line.strip()]

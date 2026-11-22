@@ -1,0 +1,27 @@
+usage: vbench static_filter [-h] [--model MODEL] --videos_path VIDEOS_PATH
+                            [--result_path RESULT_PATH]
+                            [--store_name STORE_NAME] [--small]
+                            [--mixed_precision] [--alternate_corr]
+                            [--filter_scope FILTER_SCOPE]
+
+options:
+  -h, --help            show this help message and exit
+  --model MODEL         restore checkpoint
+  --videos_path VIDEOS_PATH
+                        video path for filtering
+  --result_path RESULT_PATH
+                        result save path
+  --store_name STORE_NAME
+                        result file name
+  --small               use small model
+  --mixed_precision     use mixed precision
+  --alternate_corr      use efficent correlation implementation
+  --filter_scope FILTER_SCOPE
+                        For specifying the scope for filtering videos 1.
+                        'temporal_flickering' (default): filter videos based
+                        on matches with temporal_flickering dimension of
+                        VBench. 2. 'all': filter all video in the current
+                        directory. 3. '$filename': if a filepath to a JSON
+                        file is provided, only the filename exists in JSON
+                        file will be filtered. > usage: --filter_scope
+                        example.json

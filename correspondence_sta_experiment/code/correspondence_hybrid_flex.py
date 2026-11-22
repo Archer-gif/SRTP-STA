@@ -10,10 +10,31 @@ import torch
 from torch import Tensor
 from torch.nn.attention.flex_attention import BlockMask
 from torch.nn.functional import scaled_dot_product_attention
+
+try:
+    from wan.modules.attention import (
+        FLASH_ATTN_2_AVAILABLE,
+        FLASH_ATTN_3_AVAILABLE,
+        flash_attention as _wan_flash_attention,
+    )
+    if not (FLASH_ATTN_2_AVAILABLE or FLASH_ATTN_3_AVAILABLE):
+        _wan_flash_attention = None
+except Exception:  # pragma: no cover - optional Wan runtime dependency
+    _wan_flash_attention = None
+
+
+def _dense_attention(q: Tensor, k: Tensor, v: Tensor, *, use_flash: bool = False) -> Tensor:
+    """Dense attention for tensors laid out as [B, H, L, D]."""
+    if use_flash and _wan_flash_attention is not None and q.is_cuda:
+        return _wan_flash_attention(
+            q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
+        ).transpose(1, 2)
+    return scaled_dot_product_attention(q, k, v)
 from torch.profiler import record_function
 
 from saswa import _pool_tokens_by_tile, _window_tile_ids
-from saswa_flex import BLOCK, KERNEL_OPTIONS, _block_mask, _compiled_flex, _layout, _pack
+from saswa_flex import (BLOCK, KERNEL_OPTIONS, _block_mask, _compiled_flex,
+                        _from_kv_blocks, _layout, _pack)
 from wan13b import WAN13B_HEAD_DIM, WAN13B_HEADS
 from wan_hybrid_flex import DEFAULT_DYNAMIC_SETTINGS, PRODUCTION_WINDOWS
 
@@ -43,9 +64,11 @@ def _packed_block_mask(indices: Tensor, counts: Tensor, batch: int,
                  key: Tensor) -> Tensor:
         return key % BLOCK < 60
 
-    return BlockMask.from_kv_blocks(
-        counts, indices, BLOCK_SIZE=(BLOCK, BLOCK), mask_mod=mask_mod,
-        seq_lengths=(tiles * BLOCK, tiles * BLOCK), compute_q_blocks=False)
+    # PyTorch 2.13 exposed ``compute_q_blocks``; newer releases removed it.
+    # The shared helper keeps compact masks compatible with both APIs.
+    return _from_kv_blocks(
+        counts, indices, block=BLOCK, tiles=tiles, mask_mod=mask_mod,
+        seq_lengths=(tiles * BLOCK, tiles * BLOCK))
 
 
 @lru_cache(maxsize=8)
@@ -165,6 +188,7 @@ def correspondence_hybrid_flex_attention(
     route_policy: str = "top1", route_margin_high: float = 0.20,
     route_margin_low: float = 0.08,
     collect_diagnostics: bool = True, production_optimized: bool = False,
+    use_flash_dense: bool = False,
     optimize_route_union: bool | None = None,
     optimize_block_mask: bool | None = None,
     profile_ranges: bool = False,
@@ -207,7 +231,7 @@ def correspondence_hybrid_flex_attention(
         with _profile_phase("tcsta/dense_attention", profile_ranges):
             dense = [x[:, full_heads].reshape(batch, len(full_heads), length, dim)
                      for x in (qv, kv, vv)]
-            result = scaled_dot_product_attention(*dense)
+            result = _dense_attention(*dense, use_flash=use_flash_dense)
             output[:, full_heads] = result.reshape(
                 batch, len(full_heads), *token_grid, dim)
         for head in full_heads:
@@ -251,6 +275,11 @@ def correspondence_hybrid_flex_attention(
             fixed_base_ids = window_indices[fixed_variants]
             fixed_base_counts = window_counts[fixed_variants]
             fixed_base_adjacency = window_adjacency[fixed_variants]
+            # The validity mask is consumed by both the gate statistics and
+            # the route union.  Keep one broadcastable copy for this call.
+            fixed_base_valid = (
+                _index_range(base_max_keys, str(q.device))[None, None, None] <
+                fixed_base_counts[None, :, :, None])
             temporal_ids, temporal_valid, fixed_tile_grid = _temporal_candidates(
                 token_grid, tile, str(q.device), fixed_temporal_lags, fixed_radius)
             if fixed_tile_grid != tile_grid:
@@ -278,13 +307,10 @@ def correspondence_hybrid_flex_attention(
                     base_k = fixed_k[:, head_ids, fixed_base_ids]
                     base_scores = ((fixed_q.unsqueeze(-2) * base_k).sum(-1) /
                                    sqrt(dim))
-                    base_valid = (
-                        _index_range(base_max_keys, str(q.device))[None, None] <
-                        fixed_base_counts[..., None])
-                    denominator = base_valid.sum(-1).clamp_min(1)[None]
-                    base_mean = (base_scores * base_valid[None]).sum(-1) / denominator
+                    denominator = fixed_base_valid.sum(-1).clamp_min(1)
+                    base_mean = (base_scores * fixed_base_valid).sum(-1) / denominator
                     centered = (base_scores - base_mean[..., None]).masked_fill(
-                        ~base_valid[None], 0)
+                        ~fixed_base_valid, 0)
                     base_std = (centered.square().sum(-1) / denominator).sqrt()
                     threshold = base_mean + fixed_gate_sigma * base_std
                     top_scores = ranking.gather(-1, top_positions)
@@ -295,12 +321,9 @@ def correspondence_hybrid_flex_attention(
                 accepted_fixed_anchors = int(top_valid.sum().item())
             with _profile_phase("tcsta/fixed_route_union", profile_ranges):
                 expanded_base = fixed_base_ids[None].expand(batch, -1, -1, -1)
-                base_valid = (
-                    _index_range(base_max_keys, str(q.device))[None, None, None] <
-                    fixed_base_counts[None, :, :, None])
                 augmented_ids, augmented_counts = _compact_indices(
                     torch.cat((expanded_base, top_ids), -1),
-                    torch.cat((base_valid.expand_as(expanded_base), top_valid), -1),
+                    torch.cat((fixed_base_valid.expand_as(expanded_base), top_valid), -1),
                     tiles)
             for fixed_index, position in enumerate(fixed_positions):
                 selected_ids[:, position, :, :augmented_ids.shape[-1]] = augmented_ids[:, fixed_index]
@@ -372,13 +395,14 @@ def correspondence_hybrid_flex_attention(
 
             anchor_membership = torch.zeros(
                 batch, len(dynamic_heads), tiles, union_ids.shape[-1],
-                dtype=torch.int8, device=q.device)
-            anchor_membership.scatter_add_(
-                -1, top_union_positions, top_valid.to(torch.int8))
+                dtype=torch.bool, device=q.device)
+            # Candidate tuples are unique, so bool scatter is equivalent to
+            # scatter_add(...).bool() and avoids the int8 reduction temporary.
+            anchor_membership.scatter_(-1, top_union_positions, top_valid)
             dynamic_membership = (
                 static_membership[0][None, None].expand(
                     batch, len(dynamic_heads), -1, -1) |
-                anchor_membership.bool())
+                anchor_membership)
             route_membership = torch.stack((
                 dynamic_membership,
                 static_membership[1][None, None].expand(
@@ -561,7 +585,7 @@ def sta_temporal_anchor_flex_attention(
     if full_heads:
         dense = [x[:, full_heads].reshape(batch, len(full_heads), length, dim)
                  for x in (qv, kv, vv)]
-        result = scaled_dot_product_attention(*dense)
+        result = _dense_attention(*dense, use_flash=use_flash_dense)
         output[:, full_heads] = result.reshape(batch, len(full_heads), *token_grid, dim)
         for head in full_heads:
             head_pairs[head] = batch * length * length

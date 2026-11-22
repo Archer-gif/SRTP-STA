@@ -1,0 +1,8 @@
+{
+  "prompt_count": 16,
+  "steps": 50,
+  "full_first_steps": 12,
+  "max_relative_mse": 0.1,
+  "local_head_settings": 9155,
+  "strategy": "/root/wan_srtp/sta_calibration_50/sta_wan13b_strategy.json"
+}

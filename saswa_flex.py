@@ -9,6 +9,25 @@ from __future__ import annotations
 
 from functools import lru_cache
 from math import prod, sqrt
+import inspect
+
+def _bootstrap_blackwell_triton() -> None:
+    """Make Triton launcher APIs visible before PyTorch imports Inductor."""
+    try:
+        import triton
+        import triton.compiler.compiler as compiler
+        if not hasattr(compiler, "triton_key"):
+            from triton.runtime.cache import triton_key
+            compiler.triton_key = triton_key
+        compiled_kernel = compiler.CompiledKernel
+        for name in ("launch_enter_hook", "launch_exit_hook", "launch_metadata"):
+            if not hasattr(compiled_kernel, name):
+                setattr(compiled_kernel, name, None)
+    except (ImportError, AttributeError):
+        pass
+
+
+_bootstrap_blackwell_triton()
 
 import torch
 from torch import Tensor
@@ -20,6 +39,44 @@ from saswa_grouped import _geometry
 
 BLOCK = 64
 KERNEL_OPTIONS = {"BLOCK_M": BLOCK, "BLOCK_N": BLOCK}
+# ``compute_q_blocks`` was accepted by the PyTorch 2.13 API used for the
+# original A800 experiments, but was removed from newer FlexAttention builds
+# (including PyTorch 2.7).  Detect it once at import time so mask construction
+# remains compatible without paying an exception cost on every attention call.
+_HAS_COMPUTE_Q_BLOCKS = (
+    "compute_q_blocks" in inspect.signature(BlockMask.from_kv_blocks).parameters
+)
+# Newer Inductor versions validate sparse block sizes against an internal
+# autotune configuration and reject the explicit 64x64 override used by the
+# PyTorch 2.13 path.  Leaving options empty selects the supported native
+# configurations while retaining the explicit override on the old API.
+if not _HAS_COMPUTE_Q_BLOCKS:
+    # PyTorch 2.7's default config is 128x64, which is incompatible with our
+    # 64-token sparse blocks.  The compiler only considers a compatible 64x64
+    # candidate when max-autotune is enabled (the explicit options alone do
+    # not affect its divisibility guard).
+    KERNEL_OPTIONS = {"BLOCK_M": BLOCK, "BLOCK_N": BLOCK}
+
+
+def _from_kv_blocks(counts: Tensor, indices: Tensor, *, block: int,
+                    tiles: int, mask_mod, seq_lengths) -> BlockMask:
+    """Create a block mask across the PyTorch 2.13/2.7 API split.
+
+    The old API accepted compact ``[query_block, max_keys]`` rows while
+    skipping construction of the inverse query map when
+    ``compute_q_blocks=False``.  Newer PyTorch releases always build that
+    inverse map and interpret the last dimension as the complete key-block
+    axis.  Padding the compact rows with ignored entries preserves the exact
+    mask semantics and lets the new API build its required inverse map.
+    """
+    kwargs = dict(BLOCK_SIZE=(block, block), mask_mod=mask_mod,
+                  seq_lengths=seq_lengths)
+    if _HAS_COMPUTE_Q_BLOCKS:
+        kwargs["compute_q_blocks"] = False
+    elif indices.shape[-1] < tiles:
+        indices = torch.nn.functional.pad(
+            indices, (0, tiles - indices.shape[-1]), value=0)
+    return BlockMask.from_kv_blocks(counts, indices, **kwargs)
 
 
 @lru_cache(maxsize=24)
@@ -74,10 +131,111 @@ def _block_mask(indices: Tensor, counts: Tensor, adjacency: Tensor,
     def mask_mod(b: Tensor, h: Tensor, query: Tensor, key: Tensor) -> Tensor:
         return adjacency[b, h, query // BLOCK, key // BLOCK] & (key % BLOCK < 60)
 
-    return BlockMask.from_kv_blocks(
-        counts, indices, BLOCK_SIZE=(BLOCK, BLOCK),
-        mask_mod=mask_mod, seq_lengths=(tiles * BLOCK, tiles * BLOCK),
-        compute_q_blocks=False)
+    return _from_kv_blocks(
+        counts, indices, block=BLOCK, tiles=tiles, mask_mod=mask_mod,
+        seq_lengths=(tiles * BLOCK, tiles * BLOCK))
+
+
+def _prepare_blackwell_triton_compat() -> None:
+    """Bridge the small Triton 3.5/PyTorch 2.7 API gap on SM 12.x.
+
+    RTX PRO 6000 (compute capability 12.0) needs Triton >= 3.5 for
+    ``TritonGPUAccelerateMatmul``.  PyTorch 2.7 asks Triton for
+    ``compiler.triton_key`` and three launcher hook attributes that were moved
+    in Triton 3.5.  The compatibility aliases are harmless on Triton 3.3 and
+    let the same project code run in the dedicated Blackwell environment.
+    """
+    try:
+        import triton
+        import triton.compiler.compiler as compiler
+        if not hasattr(compiler, "triton_key"):
+            from triton.runtime.cache import triton_key
+            compiler.triton_key = triton_key
+        compiled_kernel = compiler.CompiledKernel
+        for name in ("launch_enter_hook", "launch_exit_hook", "launch_metadata"):
+            if not hasattr(compiled_kernel, name):
+                setattr(compiled_kernel, name, None)
+
+        # Triton 3.3 is the native UniVTAC combination and needs none of the
+        # Blackwell compatibility changes below.  Returning here keeps that
+        # environment's original AttrsDescriptor path untouched.
+        version = tuple(int(part) for part in triton.__version__.split(".")[:2])
+        if version < (3, 5):
+            return
+
+        # PyTorch 2.7 caches the generated Triton import preamble.  In the
+        # usual STA import order this cache can be populated while importing
+        # ``torch`` (before the compatibility bootstrap above installs the
+        # Triton 3.5 key alias).  Invalidate both import-generation caches so
+        # every future launcher uses the raw dict representation.
+        try:
+            import torch._inductor.codegen.triton as triton_codegen
+            for name in ("gen_attr_descriptor_import",
+                         "gen_common_triton_imports"):
+                function = getattr(triton_codegen, name, None)
+                cache_clear = getattr(function, "cache_clear", None)
+                if cache_clear is not None:
+                    cache_clear()
+        except (ImportError, AttributeError):
+            pass
+
+        # ``import torch`` probes Triton before the alias above exists and
+        # caches a false result in ``torch.utils._triton``.  The production
+        # correspondence path imports torch first, so clear those probes as
+        # well; otherwise Inductor raises ``TritonMissing`` even though
+        # Triton 3.5.1 is installed and can compile on SM 12.0.
+        try:
+            from torch.utils import _triton as torch_triton
+            for name in ("has_triton_package", "has_triton", "triton_backend",
+                         "triton_hash_with_backend"):
+                function = getattr(torch_triton, name, None)
+                cache_clear = getattr(function, "cache_clear", None)
+                if cache_clear is not None:
+                    cache_clear()
+            # torch._dynamo imports Triton conditionally during ``import
+            # torch``.  Since that probe ran before our alias was installed,
+            # its metrics hook has no module-global ``triton`` name.  Restore
+            # it when re-enabling the now-valid Triton probe.
+            import torch._dynamo.utils as dynamo_utils
+            import triton
+            dynamo_utils.triton = triton
+
+            # If this module was imported after ``torch`` without the
+            # project ``sitecustomize`` (for example from an interactive
+            # notebook), Inductor's hints module may already contain its
+            # no-Triton namedtuple fallback.  Replace that fallback with the
+            # Triton-3.5 raw mapping representation used by PyTorch 2.7.
+            def attrs_descriptor_wrapper(divisible_by_16=(), equal_to_1=()):
+                return {
+                    (index,): [["tt.divisibility", 16]]
+                    for index in divisible_by_16
+                }
+
+            import torch._inductor.runtime.hints as hints
+            hints.AttrsDescriptorWrapper = attrs_descriptor_wrapper
+            try:
+                import torch._inductor.codegen.triton_utils as triton_utils
+                triton_utils.AttrsDescriptorWrapper = attrs_descriptor_wrapper
+            except (ImportError, AttributeError):
+                pass
+            try:
+                import torch._inductor.utils as inductor_utils
+                version_probe = getattr(
+                    inductor_utils, "get_triton_attrs_descriptor_version", None)
+                cache_clear = getattr(version_probe, "cache_clear", None)
+                if cache_clear is not None:
+                    cache_clear()
+            except (ImportError, AttributeError):
+                pass
+        except (ImportError, AttributeError):
+            pass
+    except (ImportError, AttributeError) as error:
+        # Keep the original compiler error on unsupported environments, but
+        # make the required fix immediately actionable for Blackwell users.
+        if torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 12:
+            raise RuntimeError(
+                "Blackwell requires Triton >= 3.5.1; install the STA-Blackwell "
+                "environment described in REPRODUCE.md") from error
 
 
 @lru_cache(maxsize=2)
@@ -85,7 +243,13 @@ def _compiled_flex(device_type: str):
     # PyTorch 2.13's FlexAttention BlockMask lowering is stable with the
     # default compile mode used by the validated A800 path. Its max-autotune
     # mode currently rejects some valid small BlockMasks during compilation.
-    return torch.compile(flex_attention) if device_type == "cuda" else flex_attention
+    if device_type != "cuda":
+        return flex_attention
+    _prepare_blackwell_triton_compat()
+    if not _HAS_COMPUTE_Q_BLOCKS:
+        import torch._inductor.config as inductor_config
+        inductor_config.max_autotune = True
+    return torch.compile(flex_attention)
 
 
 @lru_cache(maxsize=12)

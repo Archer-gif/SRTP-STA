@@ -1,0 +1,419 @@
+{
+  "prompts": [
+    {
+      "prompt_id": "person_dancer",
+      "category": "人物运动",
+      "prompt": "A professional dancer performs a fast spinning dance on a sunlit stage, her flowing red dress and hair moving naturally with each turn.",
+      "seed": 1234,
+      "full_wall_seconds": 220.70499999999998,
+      "full_wall_samples": [
+        229.97,
+        211.44
+      ],
+      "full_speedup_percent": 0.0,
+      "full_denoise_seconds": null,
+      "full_rmse_8bit": null,
+      "full_psnr_db": null,
+      "full_ssim_to_full": null,
+      "full_temporal_ssim": null,
+      "sta_wall_seconds": 196.41500000000002,
+      "sta_wall_samples": [
+        198.43,
+        194.4
+      ],
+      "sta_speedup_percent": 11.005641014023228,
+      "sta_denoise_seconds": 113.01221882898244,
+      "sta_rmse_8bit": 46.83126345005145,
+      "sta_psnr_db": 14.720086115226835,
+      "sta_ssim_to_full": 0.6537639562176537,
+      "sta_temporal_ssim": 0.8296673953980065,
+      "tc_sta_wall_seconds": 195.7,
+      "tc_sta_wall_samples": [
+        195.66,
+        195.74
+      ],
+      "tc_sta_speedup_percent": 11.329602863550893,
+      "tc_sta_denoise_seconds": 116.16103761200793,
+      "tc_sta_rmse_8bit": 37.408584866039604,
+      "tc_sta_psnr_db": 16.671378018088223,
+      "tc_sta_ssim_to_full": 0.716302172797443,
+      "tc_sta_temporal_ssim": 0.843795072268694,
+      "adaptive_wall_seconds": 190.72,
+      "adaptive_wall_samples": [
+        188.57,
+        192.87
+      ],
+      "adaptive_speedup_percent": 13.586008472848366,
+      "adaptive_denoise_seconds": 108.8372808175045,
+      "adaptive_rmse_8bit": 34.99660104868668,
+      "adaptive_psnr_db": 17.250286274519688,
+      "adaptive_ssim_to_full": 0.7393762729910175,
+      "adaptive_temporal_ssim": 0.8417532482216
+    },
+    {
+      "prompt_id": "person_cyclist",
+      "category": "人物运动",
+      "prompt": "A cyclist rides quickly along a tree-lined city street, the camera following as the wheels spin and the rider passes through patches of sunlight.",
+      "seed": 1234,
+      "full_wall_seconds": 204.59,
+      "full_wall_samples": [
+        204.59
+      ],
+      "full_speedup_percent": 0.0,
+      "full_denoise_seconds": null,
+      "full_rmse_8bit": null,
+      "full_psnr_db": null,
+      "full_ssim_to_full": null,
+      "full_temporal_ssim": null,
+      "sta_wall_seconds": 188.85,
+      "sta_wall_samples": [
+        188.85
+      ],
+      "sta_speedup_percent": 7.6934356517913915,
+      "sta_denoise_seconds": 112.2316362830461,
+      "sta_rmse_8bit": 71.42452583409288,
+      "sta_psnr_db": 11.053856290396375,
+      "sta_ssim_to_full": 0.3866731872901899,
+      "sta_temporal_ssim": 0.577273071139851,
+      "tc_sta_wall_seconds": 193.93,
+      "tc_sta_wall_samples": [
+        193.93
+      ],
+      "tc_sta_speedup_percent": 5.210420841683365,
+      "tc_sta_denoise_seconds": 113.97495866700774,
+      "tc_sta_rmse_8bit": 63.33471314115092,
+      "tc_sta_psnr_db": 12.097967451470401,
+      "tc_sta_ssim_to_full": 0.4392954272606251,
+      "tc_sta_temporal_ssim": 0.5273509605951705,
+      "adaptive_wall_seconds": 186.19,
+      "adaptive_wall_samples": [
+        186.19
+      ],
+      "adaptive_speedup_percent": 8.99359694999756,
+      "adaptive_denoise_seconds": 108.89438307000091,
+      "adaptive_rmse_8bit": 60.966611636001225,
+      "adaptive_psnr_db": 12.428962433738151,
+      "adaptive_ssim_to_full": 0.4507041930441936,
+      "adaptive_temporal_ssim": 0.5162072968539015
+    },
+    {
+      "prompt_id": "multi_objects_chef",
+      "category": "多物体交互",
+      "prompt": "A chef prepares a meal in a busy kitchen, tossing vegetables in a pan while knives, bowls, steam, and ingredients move around the counter.",
+      "seed": 1234,
+      "full_wall_seconds": 207.16,
+      "full_wall_samples": [
+        207.16
+      ],
+      "full_speedup_percent": 0.0,
+      "full_denoise_seconds": null,
+      "full_rmse_8bit": null,
+      "full_psnr_db": null,
+      "full_ssim_to_full": null,
+      "full_temporal_ssim": null,
+      "sta_wall_seconds": 193.23,
+      "sta_wall_samples": [
+        193.23
+      ],
+      "sta_speedup_percent": 6.7242710948059505,
+      "sta_denoise_seconds": 112.1175569909974,
+      "sta_rmse_8bit": 53.55900841886918,
+      "sta_psnr_db": 13.554153049273188,
+      "sta_ssim_to_full": 0.548081269709121,
+      "sta_temporal_ssim": 0.8741855660914286,
+      "tc_sta_wall_seconds": 191.35,
+      "tc_sta_wall_samples": [
+        191.35
+      ],
+      "tc_sta_speedup_percent": 7.6317821973353945,
+      "tc_sta_denoise_seconds": 114.10109288594685,
+      "tc_sta_rmse_8bit": 40.40189186425479,
+      "tc_sta_psnr_db": 16.0027695703436,
+      "tc_sta_ssim_to_full": 0.6380803921345534,
+      "tc_sta_temporal_ssim": 0.8863183060115263,
+      "adaptive_wall_seconds": 190.6,
+      "adaptive_wall_samples": [
+        190.6
+      ],
+      "adaptive_speedup_percent": 7.993821201004056,
+      "adaptive_denoise_seconds": 108.74079459003406,
+      "adaptive_rmse_8bit": 40.176921965149965,
+      "adaptive_psnr_db": 16.051270378431322,
+      "adaptive_ssim_to_full": 0.6456741536101436,
+      "adaptive_temporal_ssim": 0.8871546146964924
+    },
+    {
+      "prompt_id": "multi_objects_market",
+      "category": "多物体交互",
+      "prompt": "A flock of colorful paper lanterns rises above a crowded outdoor market while people walk between stalls and flags flutter in the wind.",
+      "seed": 1234,
+      "full_wall_seconds": 203.65,
+      "full_wall_samples": [
+        203.65
+      ],
+      "full_speedup_percent": 0.0,
+      "full_denoise_seconds": null,
+      "full_rmse_8bit": null,
+      "full_psnr_db": null,
+      "full_ssim_to_full": null,
+      "full_temporal_ssim": null,
+      "sta_wall_seconds": 192.77,
+      "sta_wall_samples": [
+        192.77
+      ],
+      "sta_speedup_percent": 5.342499386201814,
+      "sta_denoise_seconds": 112.41778855404118,
+      "sta_rmse_8bit": 82.19310223301892,
+      "sta_psnr_db": 9.834096160027494,
+      "sta_ssim_to_full": 0.3282065752829779,
+      "sta_temporal_ssim": 0.8023171079875219,
+      "tc_sta_wall_seconds": 193.81,
+      "tc_sta_wall_samples": [
+        193.81
+      ],
+      "tc_sta_speedup_percent": 4.83181929781488,
+      "tc_sta_denoise_seconds": 113.98281768505694,
+      "tc_sta_rmse_8bit": 78.54458265751846,
+      "tc_sta_psnr_db": 10.228478879868337,
+      "tc_sta_ssim_to_full": 0.3400802200643319,
+      "tc_sta_temporal_ssim": 0.7987253681585781,
+      "adaptive_wall_seconds": 189.56,
+      "adaptive_wall_samples": [
+        189.56
+      ],
+      "adaptive_speedup_percent": 6.918733120549965,
+      "adaptive_denoise_seconds": 108.79602328897454,
+      "adaptive_rmse_8bit": 78.48800975805955,
+      "adaptive_psnr_db": 10.234737274700972,
+      "adaptive_ssim_to_full": 0.34506235182679096,
+      "adaptive_temporal_ssim": 0.7929397577098267
+    },
+    {
+      "prompt_id": "camera_drone",
+      "category": "镜头移动",
+      "prompt": "A drone camera flies forward through a narrow canyon at sunrise, passing rocky walls, drifting mist, and a waterfall in the distance.",
+      "seed": 1234,
+      "full_wall_seconds": 204.34,
+      "full_wall_samples": [
+        204.34
+      ],
+      "full_speedup_percent": 0.0,
+      "full_denoise_seconds": null,
+      "full_rmse_8bit": null,
+      "full_psnr_db": null,
+      "full_ssim_to_full": null,
+      "full_temporal_ssim": null,
+      "sta_wall_seconds": 188.74,
+      "sta_wall_samples": [
+        188.74
+      ],
+      "sta_speedup_percent": 7.634334931976115,
+      "sta_denoise_seconds": 112.18598476302577,
+      "sta_rmse_8bit": 24.839751299658904,
+      "sta_psnr_db": 20.2278587429413,
+      "sta_ssim_to_full": 0.6001113130026208,
+      "sta_temporal_ssim": 0.8034896313698925,
+      "tc_sta_wall_seconds": 194.63,
+      "tc_sta_wall_samples": [
+        194.63
+      ],
+      "tc_sta_speedup_percent": 4.75188411471078,
+      "tc_sta_denoise_seconds": 114.3344945560093,
+      "tc_sta_rmse_8bit": 21.862224924790006,
+      "tc_sta_psnr_db": 21.33691644598606,
+      "tc_sta_ssim_to_full": 0.6231415372770456,
+      "tc_sta_temporal_ssim": 0.7908054984727797,
+      "adaptive_wall_seconds": 186.06,
+      "adaptive_wall_samples": [
+        186.06
+      ],
+      "adaptive_speedup_percent": 8.945874522854066,
+      "adaptive_denoise_seconds": 108.84230909997132,
+      "adaptive_rmse_8bit": 21.285348729974817,
+      "adaptive_psnr_db": 21.56918821137999,
+      "adaptive_ssim_to_full": 0.6320637454324427,
+      "adaptive_temporal_ssim": 0.7909881277288008
+    },
+    {
+      "prompt_id": "camera_orbit",
+      "category": "镜头移动",
+      "prompt": "The camera slowly orbits around a vintage red automobile parked on a rainy city street, revealing reflections of neon signs on the wet pavement.",
+      "seed": 1234,
+      "full_wall_seconds": 206.48,
+      "full_wall_samples": [
+        206.48
+      ],
+      "full_speedup_percent": 0.0,
+      "full_denoise_seconds": null,
+      "full_rmse_8bit": null,
+      "full_psnr_db": null,
+      "full_ssim_to_full": null,
+      "full_temporal_ssim": null,
+      "sta_wall_seconds": 192.11,
+      "sta_wall_samples": [
+        192.11
+      ],
+      "sta_speedup_percent": 6.959511817125135,
+      "sta_denoise_seconds": 112.03359491896117,
+      "sta_rmse_8bit": 62.39533227922082,
+      "sta_psnr_db": 12.227761571825653,
+      "sta_ssim_to_full": 0.39763530877364234,
+      "sta_temporal_ssim": 0.72484879947733,
+      "tc_sta_wall_seconds": 194.31,
+      "tc_sta_wall_samples": [
+        194.31
+      ],
+      "tc_sta_speedup_percent": 5.894033320418437,
+      "tc_sta_denoise_seconds": 113.74888323899359,
+      "tc_sta_rmse_8bit": 57.77027173966728,
+      "tc_sta_psnr_db": 12.896715401087667,
+      "tc_sta_ssim_to_full": 0.4104952349840209,
+      "tc_sta_temporal_ssim": 0.7295648683220621,
+      "adaptive_wall_seconds": 189.25,
+      "adaptive_wall_samples": [
+        189.25
+      ],
+      "adaptive_speedup_percent": 8.344633862843855,
+      "adaptive_denoise_seconds": 109.04884491802659,
+      "adaptive_rmse_8bit": 55.91662276257281,
+      "adaptive_psnr_db": 13.179984946155132,
+      "adaptive_ssim_to_full": 0.42617741621390726,
+      "adaptive_temporal_ssim": 0.7211930618899294
+    },
+    {
+      "prompt_id": "dynamic_ocean",
+      "category": "动态纹理",
+      "prompt": "A stormy ocean rolls under dark clouds, with waves crashing against black rocks, white foam spreading, and rain moving across the surface.",
+      "seed": 1234,
+      "full_wall_seconds": 213.85500000000002,
+      "full_wall_samples": [
+        212.4,
+        215.31
+      ],
+      "full_speedup_percent": 0.0,
+      "full_denoise_seconds": null,
+      "full_rmse_8bit": null,
+      "full_psnr_db": null,
+      "full_ssim_to_full": null,
+      "full_temporal_ssim": null,
+      "sta_wall_seconds": 193.39,
+      "sta_wall_samples": [
+        193.21,
+        193.57
+      ],
+      "sta_speedup_percent": 9.569568165345691,
+      "sta_denoise_seconds": 112.11952758551342,
+      "sta_rmse_8bit": 36.876438332647616,
+      "sta_psnr_db": 16.795824236954886,
+      "sta_ssim_to_full": 0.6189988496447582,
+      "sta_temporal_ssim": 0.8633683464627747,
+      "tc_sta_wall_seconds": 192.2,
+      "tc_sta_wall_samples": [
+        193.4,
+        191.0
+      ],
+      "tc_sta_speedup_percent": 10.126019966799946,
+      "tc_sta_denoise_seconds": 114.03686106851092,
+      "tc_sta_rmse_8bit": 34.782678401711316,
+      "tc_sta_psnr_db": 17.30354318225935,
+      "tc_sta_ssim_to_full": 0.6461409045859152,
+      "tc_sta_temporal_ssim": 0.8791269644383395,
+      "adaptive_wall_seconds": 190.625,
+      "adaptive_wall_samples": [
+        187.53,
+        193.72
+      ],
+      "adaptive_speedup_percent": 10.862500292254106,
+      "adaptive_denoise_seconds": 108.78464700400946,
+      "adaptive_rmse_8bit": 34.29117264667942,
+      "adaptive_psnr_db": 17.427156872099534,
+      "adaptive_ssim_to_full": 0.6443993034115718,
+      "adaptive_temporal_ssim": 0.8798601986703026
+    },
+    {
+      "prompt_id": "static_architecture",
+      "category": "静态建筑",
+      "prompt": "A detailed 3D model of a 1800s Victorian house stands in a quiet garden at golden hour, with brick walls, windows, and a symmetrical front entrance.",
+      "seed": 1234,
+      "full_wall_seconds": 206.99,
+      "full_wall_samples": [
+        206.99
+      ],
+      "full_speedup_percent": 0.0,
+      "full_denoise_seconds": null,
+      "full_rmse_8bit": null,
+      "full_psnr_db": null,
+      "full_ssim_to_full": null,
+      "full_temporal_ssim": null,
+      "sta_wall_seconds": 188.95,
+      "sta_wall_samples": [
+        188.95
+      ],
+      "sta_speedup_percent": 8.715396879076295,
+      "sta_denoise_seconds": 112.26447649899637,
+      "sta_rmse_8bit": 40.16189162704491,
+      "sta_psnr_db": 16.05452041048156,
+      "sta_ssim_to_full": 0.5398932336823461,
+      "sta_temporal_ssim": 0.9458471897237842,
+      "tc_sta_wall_seconds": 191.63,
+      "tc_sta_wall_samples": [
+        191.63
+      ],
+      "tc_sta_speedup_percent": 7.420648340499547,
+      "tc_sta_denoise_seconds": 114.35257357900264,
+      "tc_sta_rmse_8bit": 36.947115658312896,
+      "tc_sta_psnr_db": 16.779192806875564,
+      "tc_sta_ssim_to_full": 0.5834658841703675,
+      "tc_sta_temporal_ssim": 0.9414992563494081,
+      "adaptive_wall_seconds": 185.06,
+      "adaptive_wall_samples": [
+        185.06
+      ],
+      "adaptive_speedup_percent": 10.594714720517901,
+      "adaptive_denoise_seconds": 108.65556971501792,
+      "adaptive_rmse_8bit": 36.81103761420445,
+      "adaptive_psnr_db": 16.811242422053738,
+      "adaptive_ssim_to_full": 0.5787593128043208,
+      "adaptive_temporal_ssim": 0.9489789217591058
+    }
+  ],
+  "count": 8,
+  "methods": {
+    "full": {
+      "mean_wall_seconds": 208.47125,
+      "mean_speedup_percent": 0.0,
+      "mean_denoise_seconds": null,
+      "mean_rmse_8bit": null,
+      "mean_psnr_db": null,
+      "mean_ssim_to_full": null,
+      "mean_temporal_ssim": null
+    },
+    "sta": {
+      "mean_wall_seconds": 191.80687500000002,
+      "mean_speedup_percent": 7.955582367543202,
+      "mean_denoise_seconds": 112.29784805294548,
+      "mean_rmse_8bit": 52.28516418432559,
+      "mean_psnr_db": 14.308519572140911,
+      "mean_ssim_to_full": 0.5091704617004138,
+      "mean_temporal_ssim": 0.8026246384563237
+    },
+    "tc_sta": {
+      "mean_wall_seconds": 193.445,
+      "mean_speedup_percent": 7.149526367851655,
+      "mean_denoise_seconds": 114.33658991156699,
+      "mean_rmse_8bit": 46.38150790668066,
+      "mean_psnr_db": 15.414620219497397,
+      "mean_ssim_to_full": 0.5496252216592878,
+      "mean_temporal_ssim": 0.7996482868270697
+    },
+    "adaptive": {
+      "mean_wall_seconds": 188.50812499999998,
+      "mean_speedup_percent": 9.529985392858734,
+      "mean_denoise_seconds": 108.82498156294241,
+      "mean_rmse_8bit": 45.36654077016611,
+      "mean_psnr_db": 15.619103601634816,
+      "mean_ssim_to_full": 0.5577770936667985,
+      "mean_temporal_ssim": 0.797384403441245
+    }
+  }
+}

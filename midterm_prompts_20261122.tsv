@@ -1,0 +1,9 @@
+id	category	prompt	seed
+person_dancer	人物运动	A professional dancer performs a fast spinning dance on a sunlit stage, her flowing red dress and hair moving naturally with each turn.	1234
+person_cyclist	人物运动	A cyclist rides quickly along a tree-lined city street, the camera following as the wheels spin and the rider passes through patches of sunlight.	1234
+multi_objects_chef	多物体交互	A chef prepares a meal in a busy kitchen, tossing vegetables in a pan while knives, bowls, steam, and ingredients move around the counter.	1234
+multi_objects_market	多物体交互	A flock of colorful paper lanterns rises above a crowded outdoor market while people walk between stalls and flags flutter in the wind.	1234
+camera_drone	镜头移动	A drone camera flies forward through a narrow canyon at sunrise, passing rocky walls, drifting mist, and a waterfall in the distance.	1234
+camera_orbit	镜头移动	The camera slowly orbits around a vintage red automobile parked on a rainy city street, revealing reflections of neon signs on the wet pavement.	1234
+dynamic_ocean	动态纹理	A stormy ocean rolls under dark clouds, with waves crashing against black rocks, white foam spreading, and rain moving across the surface.	1234
+static_architecture	静态建筑	A detailed 3D model of a 1800s Victorian house stands in a quiet garden at golden hour, with brick walls, windows, and a symmetrical front entrance.	1234

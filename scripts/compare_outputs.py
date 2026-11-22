@@ -22,7 +22,12 @@ def main() -> None:
     full = read_frames(args.result_dir / "full.mp4")
     result = {}
     for name in ("sta", "tc_sta", "adaptive"):
-        result[name] = quality(read_frames(args.result_dir / f"{name}.mp4"), full)
+        video = args.result_dir / f"{name}.mp4"
+        # Baseline-only runs contain Full/STA/TC-STA; the Adaptive extension
+        # is optional and should not make those reports fail.
+        if not video.is_file():
+            continue
+        result[name] = quality(read_frames(video), full)
         wall = args.result_dir / f"{name}.wall_seconds.txt"
         if wall.is_file():
             result[name]["wall_seconds"] = float(wall.read_text().strip())
