@@ -1,0 +1,3085 @@
+                                               High-accuracy sampling for diffusion models and log-concave
+                                                                     distributions
+
+                                              Fan Chen               Sinho Chewi               Constantinos Daskalakis             Alexander Rakhlin
+                                                  MIT                 Yale University                         MIT                           MIT
+                                             fanchen@mit.edu      sinho.chewi@yale.edu              costis@csail.mit.edu              rakhlin@mit.edu
+arXiv:2602.01338v2 [cs.LG] 27 Apr 2026
+
+
+
+
+                                                                                           April 28, 2026
+
+                                                                                               Abstract
+                                                   We present algorithms for diffusion model sampling which obtain δ-error in polylog(1/δ) steps, given
+                                                access to O(δ)-accurate
+                                                           e              score estimates in L2 . This is an exponential improvement over all previous
+                                                results. Specifically, under minimal data assumptions, the complexity is O(d
+                                                                                                                          e ⋆ polylog(1/δ)) where d⋆ is
+                                                the intrinsic dimension of the data. Further, under a non-uniform L-Lipschitz condition, the complexity
+                                                reduces to O(L
+                                                             e polylog(1/δ)). Our approach also yields the first polylog(1/δ) complexity sampler for
+                                                general log-concave distributions using only gradient evaluations.
+
+
+                                         1      Introduction
+                                         What is the complexity of sampling from a continuous probability distribution, given access to evaluations of
+                                         the gradient of the log-density? In particular, can one design algorithms whose iteration complexity scales as
+                                         polylog(1/δ), where δ is the target accuracy, or must they necessarily take poly(1/δ) steps?
+                                         Complexity bounds which scale as polylog(1/δ), indicating that algorithms converge exponentially fast, are
+                                         known as “high-accuracy” guarantees, as they ensure that one can draw an extremely accurate sample without
+                                         too many iterations. When access to the log-density of the target distribution is available, and not just its
+                                         gradient, then high-accuracy samplers abound, based on accept-reject mechanisms such as rejection sampling
+                                         or the Metropolis–Hastings filter.
+                                         Without density evaluations, the answer is less clear. In this setting, existing sampling methods are typically
+                                         based on discretizations of stochastic differential equations, and the need to control the discretization error
+                                         precludes high-accuracy guarantees. (Note that this is unlike the setting of optimization, in which gradient
+                                         descent enjoys a high-accuracy guarantee under strong convexity—there, discretization does not bias the
+                                         algorithm.) A notable exception is discretization of piecewise deterministic Markov processes (PDMPs), for
+                                         which Lu and Wang (2022) show that polylog(1/δ) evaluations of the gradient suffice from a warm start.
+                                         This question has become particularly interesting in light of recent developments on diffusion-based generative
+                                         modeling. Such models are based on implementing a certain reverse Markov process, in which each iteration
+                                         requires evaluation of a score function—the gradient of the log-density along a diffusion process. Since these
+                                         models only learn the score function and not the density function itself (unlike earlier approaches such as
+                                         energy-based models), it is natural to ask what the best achievable complexity is using score evaluations
+                                         alone.
+                                         More precisely, we are interested in bounding the number of steps (and queries to the score function) required
+                                         to sample from a distribution pb such that
+
+                                                                                    D(pdata , pb) ≤ δ + Capx · εscore ,                                   (1)
+
+                                         where D is a measure of discrepancy, δ ∈ (0, 1) is the target accuracy, εscore measures the error in the score
+                                         function estimates, and Capx is a target approximation factor.
+
+
+                                                                                                    1
+The initial work of Chen et al. (2023c); Lee et al. (2023) showed that with L2 -accurate score estimates,
+Denoising Diffusion Probabilistic Models (DDPMs) achieve a query complexity of 1/δ 2 in total variation
+distance for sampling from an early stopped distribution, provided that pdata has bounded support, with an
+overhead that is polynomial in the dimension and radius, and with Capx = O(1).
+                                                                             e     By a standard argument,
+this can be converted to guarantees for sampling from pdata itself in a weaker metric. Importantly, these
+results impose almost no assumptions on the data distribution, providing strong theoretical justification for
+diffusion models.
+Since then, there has been an explosion of works aimed at extending and refining these guarantees (e.g., Chen
+et al., 2023a; Li et al., 2023; Benton et al., 2024; Gao et al., 2025; Conforti et al., 2025; Li and Yan, 2025;
+Chen et al., 2023b; Li et al., 2024b; Gao and Zhu, 2025; Huang et al., 2025a; Jain and Zhang, 2026), which we
+cannot fully survey here. However, it is known that a complexity of Ω(1/δ) is unimprovable for DDPM (Jiao
+et al., 2025), which motivates changing the algorithm. Under minimal assumptions, the algorithm of Li and
+Cai (2024) achieves a query complexity of 1/δ 1/2 . Other works achieved similar speed-ups assuming that the
+Jacobian of the score error is bounded (Li et al., 2024a, 2025b).
+A recent line of works (e.g., Huang et al., 2025a,b; Li et al., 2025b) studied higher-order discretization methods,
+with the resulting query complexity scaling roughly as CP d1+1/p /δ 1/p , where p ≥ 1 is the chosen acceleration
+order, and CP hides dependence on other problem parameters1 along with an implicit (often exponential)
+dependence on p. These results show that diffusion sampling can be performed with sub-polynomial dependence
+on 1/δ,2 but they still fall well short of the desired poly-logarithmic complexity.3
+Meanwhile, Huang et al. (2024); Wainwright (2025) propose to use density evaluations to achieve high-
+accuracy samplers, and Huang et al. (2025c) propose a high-accuracy sampler which requires learning a
+certain “quantized” score. As discussed above, these are not compatible with the current practice of diffusion
+sampling, which only learns score estimates.
+Therefore, we state our main question of interest:
+ Is there a diffusion model sampler which achieves a high-accuracy guarantee using only score evaluations,
+                under minimal assumptions on both the data distribution and the score error?
+
+1.1     Our contribution
+We answer this question affirmatively via a new meta-algorithm, which we call first-order rejection sampling
+(FORS); see Algorithm 1. This algorithm aims at simulating rejection sampling using only first-order (gradient)
+queries. We give consequences of our method for diffusion sampling and for log-concave sampling.
+
+Diffusion sampling. We show the following results, where the error is measured in the bounded Lipschitz
+metric (2), εscore denotes the L2 -error of the score estimates (Definition 2.1), and d⋆ is the intrinsic dimension
+of the data distribution (Definition 4.1), which is always bounded by the embedding dimension d.
+    • Under minimal data assumptions—namely, pdata has a finite second moment M22 —we obtain δ error
+      in O(d⋆ log3 ((d + M22 )/δ)) queries with Capx = O(1).
+This result strictly improves upon all prior results in the literature in this setting (e.g., Chen et al., 2023a;
+Benton et al., 2024; Conforti et al., 2025; Azangulov et al., 2024; Li and Yan, 2024; Li et al., 2025a; Liang
+et al., 2025; Potaptchik et al., 2025; Tang and Yan, 2025; Huang et al., 2026).
+Beyond this setting, many works in the literature aim to sample with a number of steps which is sublinear in
+the dimension (Chen et al., 2023b; Jiao and Li, 2024; Jiao et al., 2025; Zhang et al., 2025). We also incorporate
+these advances into our framework. Specifically, we show that under a non-uniform L-Lipschitz condition
+   1 For example, in the results of Huang et al. (2024, 2025a,b), C hides polynomial dependence on higher-order Lipschitz
+                                                                       P
+parameters or the diameter of the support of pdata .                                          p
+   2 Roughly, we should expect C ≥ eΩ(p) . Hence, the complexity is at least d exp(O( log(d/δ))) with the best choice of
+                                    P
+acceleration order p, which is better than poly(1/δ) but much worse than poly log(1/δ).
+   3 Furthermore, the approximation factor C
+                                               apx in Huang et al. (2025a,b) scales polynomially in the early stopping time, and Li
+et al. (2025b) additionally relies on the second-order score error εJacobi , making the results sensitive to score errors.
+
+
+
+                                                                2
+(with respect to the Frobenius norm, Assumption 4.6–4.8), we obtain δ error in O(L log3 ((d + M22 )/δ)) steps,
+with Capx = O(1). This result is “almost dimension-free” and it also recovers our previous result, as the
+non-uniform L-Lipschitz condition always holds with L ≤ O(de ⋆ ). Further, it also improves upon prior results
+in the setting with a non-uniform L-Lipschitz condition under operator norm (Assumption 4.5), as the implied
+                        2/3 1/3 √
+complexity is O(min{d
+                e       ⋆ L    , dL}).
+
+Log-concave sampling. For sampling from log-concave (and isoperimetric) densities with gradient evalu-
+ations of the log-density, we recover state-of-the-art results from Fan et al. (2023), except that we do not
+require density evaluations; see Section 5.
+
+1.2    Related work
+As we do not have space to survey the vast literature on diffusion model guarantees, we focus on the ones
+most relevant to our work.
+
+High-accuracy diffusion sampling. Prior to this work, Huang et al. (2024); Wainwright (2025) studied
+diffusion sampling with additional zeroth-order queries. Specifically, given access to estimates of the
+unnormalized√log-densities with bounded error, query complexity bounds of O(d  e 2 log(1/δ)) (Huang et al.,
+2024) and O(e d log (1/δ)) (Wainwright, 2025) were shown under additional Lipschitz conditions on the
+                    3
+
+score functions. Both works resort to standard high-accuracy sampling methods (e.g., Metropolis-adjusted
+Langevin). However, estimating the densities can be extremely challenging in practice. Moreover, Huang et al.
+(2025c) propose a method based on learning a quantized score, which requires changing the score matching
+objective.
+
+Concurrent work. In concurrent work, Gatmiry et al. (2026) also obtain a high-accuracy guarantee             for
+diffusion sampling. Assuming that pdata is a Gaussian convolution, i.e., pdata = p⋆ ∗ N 0, σ 2 I where p⋆
+                                                                                                     
+
+is supported on a ball of radius R, they obtain a query complexity of O((R/σ)
+                                                                           e        2
+                                                                                      log2 (1/δ)) assuming that
+the score errors are bounded in the sub-exponential norm. Our results also imply a query complexity of
+O((R/σ)
+ e        2
+            log3 (1/δ)) through the intrinsic dimension (Section 4.1) while only requiring L2 -score errors. We
+defer a lengthier comparison to Appendix A.1.
+
+Log-concave sampling. Our application to log-concave sampling is based on the proximal sampler (Lee
+et al., 2021; Chen et al., 2022), and our results can be compared to Altschuler and Chewi (2024); Fan et al.
+(2023). See the book draft Chewi (2026) for an overview of the subject.
+
+1.3    Notation
+We make use of the following         divergences between probability distributions:
+                                                                                 R √     the total variation (TV)
+                                                                                         √
+distance DTV (µ, ν) := 12 |µ − ν|; the Hellinger distance DH2 (µ, ν) := 12 ( µ − ν)2 ; the KL divergence
+                            R
+
+DKL (µ ∥ ν) := Eµ log(µ/ν); the chi-squared divergence Dχ2 (µ ∥ ν) := Eµ (µ/ν)2 − 1; and the Wasserstein
+distance W22 (µ, ν) := inf γ coupling of µ,ν E(X,Y )∼γ ∥X − Y ∥2 . In addition, we consider the bounded Lipschitz
+metric which metrizes weak convergence:
+
+                             DBL (µ, ν) := sup{Eµ f − Eν f : |f | ≤ 1, ∥f ∥Lip ≤ 1}.                         (2)
+
+We define
+
+                               ClipB (x) := max{−B, min{B, x}} ,         ∀x ∈ R .
+
+We use ≲ and O(·) to hide absolute constants, i.e., f ≲ g (and f = O(g)) if there is an absolute constant
+such that f ≤ Cg. The notation O(·)
+                               e hides logarithmic factors.
+
+
+
+
+                                                       3
+2    Background on diffusion models
+Recall that Denoising Diffusion Probabilistic Models (DDPMs) are based on the following forward process
+that transforms a sample X0 ∼ pdata to noise:
+
+                            X0 ∼ pdata , Xk+1 ∼ N αk Xk , αk2 ηk I , k ∈ [K] .                      (3)
+                                                                  
+
+
+Note that this is a Markov chain, and it is easy to see that Xk | X0 ∼ N ᾱk X0 , σk2 I , where
+                                                                                       
+
+                                          k−1
+                                          Y
+                                  ᾱk =         αs ,      σk2 = αk−1
+                                                                 2     2
+                                                                     (σk−1 + ηk−1 ) .
+                                          s=0
+
+Conversely, given the parameter sequence (ᾱk , σk )k∈[K] , the corresponding (αk , ηk )k∈[K] is given by
+                                                               2             2
+                                     ᾱk+1                    σk+1     2   σk+1
+                              αk =         ,           ηk =        − σ k =       ᾱk2 − σk2 .
+                                       ᾱk                     αk2           2
+                                                                           ᾱk+1
+                                                                                            2                2
+                                                                                         1−σk+1           1−σk+1
+We say that the DDPM is variance-preserving if ᾱk2 +σk2 = 1, and hence αk2 =             1−σk2 , σ 2
+                                                                                                    k+1 =  1−σk2 (σk2 +ηk ).
+The DDPM is variance-exploding if ᾱk ≡ 1, and hence σk+1
+                                                      2
+                                                          = σk2 + ηk .
+We let pk be the probability density function of Xk , and let ρk (· | x′ ) be the probability density function of
+the backward transition kernel P(Xk = · | Xk+1 = x′ ). Then, by Bayes rule, it holds that
+                                                             ∥x − α−1 x′ ∥2 
+                                  ρk (x | x′ ) ∝x pk (x) exp −      k
+                                                                               .                                        (4)
+                                                                  2ηk
+In this work, we focus on the task of sampling from p1 with extremely small values of 1 − α0 and σ1 . This
+corresponds to early stopping; see Section 4 for further discussion.
+
+Score function and estimates. As above, we assume that we have access to approximate score functions
+(sk )k∈[K] such that sk ≈ s⋆k := ∇ log pk with controlled mean-squared error. Recall that by Tweedie’s identity,
+
+                                                     1
+                              s⋆k (x) = ∇ log pk (x) =   E[ᾱk X0 − Xk | Xk = x] ,                              (5)
+                                                    σk2
+
+where the conditional expectation is taken over X0 ∼ pdata , Xk ∼ N ᾱk X0 , σk2 I . We define D⋆k (x) := E[X0 |
+                                                                                     
+
+Xk = x] to be the posterior mean, and let Dk (x) := ᾱk−1 (x + σk2 sk (x)) be the denoising function corresponding
+to the score function s.
+Definition 2.1 (Score estimation error). Given the score estimates (sk )k∈[K] , we define
+
+                             ε2k,score := EXk ∼pk ∥sk (Xk ) − s⋆k (Xk )∥2 ,         k ∈ [K] .
+
+Road map. To approximately generate a sample from pdata , we learn approximate score functions sk ≈
+∇ log pk . DDPM uses the approximation
+
+                               ρk (· | x′ ) ≈ N αk−1 x′ + ηk αk sk+1 (x′ ), ηk′ I .              (6)
+                                                                                 
+
+
+In our work, we develop algorithms for sampling from (4) directly. In Section 3, we motivate our approach by
+assuming that sk = ∇ log pk is exact, which has implications for log-concave sampling described in Section 5.
+In Section 4, we instantiate our methods on diffusion sampling and show that the convergence guarantees are
+robust with respect to the error in the score function estimates.
+
+
+
+
+                                                                4
+3     Key subroutine: Gaussian tilts
+In this section, we focus on the problem of sampling from a Gaussian tilt of the form
+                                                         ∥x − x0 ∥2 
+                                     ν(x) ∝ exp −f (x) −               ,                                         (7)
+                                                             2η
+where we assume access to first-order queries for f . For our eventual application to diffusion models, we will
+choose f = − log pt in view of Eq. (4) and approximate −∇f ≈ st .
+
+3.1     First-order rejection sampling (FORS)
+We motivate our approach by considering the simple problem of sampling from a density p ∝ e−f , where
+f : [0, 1] → R, f (0) = 0, and −1 ≤ f ′ ≤ 1. Our goal is to develop a high-accuracy sampler —a sampler whose
+sampled distribution has δ error in total variation distance to p—in polylog(1/δ) steps, using only queries to
+f ′.
+Consider performing rejection sampling with the base measure Unif([0, 1]). To do so, we must generate
+randomness
+       R x ′ b ∼ Ber(ce
+                        −f (x)
+                               ) for any given x ∈ [0, 1]. However, we only have access to f ′ . The identity
+f (x) = 0 f (y) dy, written as
+                                           f (x) = Ey∼Unif([0,x]) [xf ′ (y)] ,                                   (8)
+
+suggests an unbiased estimate of f (x). Is it possible to sample from Ber(ce−f (x) ) if we have access to an
+unbiased estimate of f (x)? A more general version of this idea is known as the “Bernoulli factory” problem
+(Keane and O’Brien, 1994; Nacu and Peres, 2005). It can be stated as the following abstract task:
+      Task: Given i.i.d. random variables W1 , W2 , W3 , . . . in [−1, 1], generate a sample b ∼ Ber(ceE W1 ).
+To solve this, we write the Taylor series as
+                                                               X e−1                j
+                                  eE W1 = e−1 · eE[1+W1 ] =               E[1 + W1 ] .
+                                                                     j!
+                                                               j≥0
+
+Suppose that J ∼ Poisson(2) is independent of the i.i.d. sequence W1 , W2 , W3 , . . . . Then we notice that
+                                                         J
+                                                       hY   1 + W j i
+                                            eE W1 = e E                ,
+                                                        j=1
+                                                               2
+                          QJ      1+Wj                        QJ  1+W 
+and simply set b ∼ Ber      j=1     2     . Indeed, P(b = 1) = E j=1 2 j = e−1+E W1 .
+
+In summary, we can generate a sample b ∼ Ber(ce  R x ′ ) without having to compute or accurately approximate
+                                                   −f (x)
+
+f (x) (this requires the integration step f (x) = 0 f (y) dy and can be expensive). Instead, it is sufficient to
+have access to (a random number of) unbiased estimates of f (x). The latter can be achieved with derivative
+information, in view of (8).
+We now generalize this setup via the following meta-algorithm, called first-order rejection sampling (FORS ).
+Given a proposal distribution q and a tilt function w, the goal of Algorithm 1 is to produce a sample from
+pb(x) ∝ q(x) ew(x) without having access to the value w(x). Instead, for each x ∈ Rd , we can generate i.i.d.
+samples W1 , W2 , W3 . . . such that E[W1 | x] = w(x). Let Wx denote the conditional distribution of W1 given
+x.
+Theorem 3.1 (FORS guarantee). Algorithm 1 outputs a random point with density pb(x) ∝ q(x) eE[W1 |x] .
+The number of sampled Wj ’s is bounded, with probability at least 1 − δ, by 3Be2B log(2/δ).
+Moreover, if Algorithm 1 is called T times, then with probability at least 1 − δ, the total number of sampled
+Wj ’s is O(Be2B (T + log(1/δ))).
+We remark that variants of this idea have been applied to exactly simulate SDEs (e.g., Wagner, 1988; Beskos
+and Roberts, 2005; Beskos et al., 2006; Papaspiliopoulos, 2011).
+
+
+                                                           5
+Algorithm 1 First-order rejection sampling (FORS)
+  Input: Parameter B > 0, proposal distribution q over Rd , estimator distributions (Wx )x∈Rd supported on
+  [−B, B]
+  for i = 1, 2, 3, . . . do
+    Sample x ∼ q.
+    Sample J ∼ Poisson(2B).
+    Sample i.i.d. W1 , . . . , WJ ∼QWx .
+                                    J    B+W
+    Output x with probability j=1 2B j .
+  end for
+
+
+3.2       Sampling from Gaussian tilts with an exact oracle
+Now, we return to the problem of sampling from a general Gaussian tilt:
+                                                         ∥x − x0 ∥2 
+                                      ν(x) ∝ exp −f (x) −              .
+                                                             2η
+From Section 3.1, it suffices to construct a proposal distribution q and a tilt function w such that (a)
+ν(x) ∝ q(x) · ew(x) , and (b) a bounded estimator for w(x) can be constructed from ∇f .
+The condition (a) is equivalent to
+
+                                                     ∥x − x0 ∥2
+                                w(x) = −f (x) −                 − log q(x) + const.
+                                                        2η
+To ensure both (a) and (b), the natural idea is to choose q as a Gaussian approximation to ν obtained via a
+first-order expansion of f . Concretely, by Taylor’s expansion, for a fixed x+ ∈ Rd , we have
+
+                                      f (x) ≈ f (x+ ) + ⟨x − x+ , ∇f (x+ )⟩ ,
+
+and hence it is natural to choose q = N(x0 − η∇f (x+ ), ηI) so that
+                                                                1           2
+                                                                               
+                             q(x) ∝ exp −⟨x − x+ , ∇f (x+ )⟩ −      ∥x − x0 ∥ .
+                                                                2η
+Then, we can express
+
+                log ν(x) − log q(x) − const = ⟨x − x+ , ∇f (x+ )⟩ − f (x) + f (x+ )
+                                              Z 1
+                                            =     ⟨x − x+ , ∇f (x+ ) − ∇f (rx + (1 − r)x+ )⟩ dr .
+                                                 0
+
+In particular, we can set
+
+                              Wr,x := ⟨x − x+ , ∇f (x+ ) − ∇f (rx + (1 − r)x+ )⟩ ,
+
+so that
+
+                                           ν(x) ∝ q(x) exp(Er Wr,x ) ,
+
+where the expectation Er [·] is taken over r ∼ Unif([0, 1]).
+Further, assuming that ∇f is β-Lipschitz, we can bound |Wr,x | ≤ β ∥x − x+ ∥2 . Therefore, as long as
+x+ ≈ x0 − η∇f (x+ ) and βdη ≪ 1, we can guarantee that supr |Wr,x | ≤ 1 with high probability over x ∼ q.
+This implies the following distribution is a good approximation of ν:
+
+                                           νb(x) ∝ q(x) exp(Er W
+                                                               cr,x ) ,
+
+where W
+      cr,x = ClipB (Wr,x ) and B = Θ(1) is a tuneable parameter.
+
+
+                                                          6
+General path integral. We can generalize the above pipeline with     √ any path integral and demonstrate (a)
+that in the gradient Lipschitz case, we in fact only need to ensure β dη ≪ 1, and (b) the Lipschitz continuity
+of ∇f can be weakened to Hölder continuity for any exponent s ∈ [0, 1].
+Fix a distribution P (to be determined later) over Rd and a path function γz,r (x) := γ(x; z, r) such that
+γz,1 (x) = x and γz,0 (x) = γ(z) is independent of x. Then we can express any smooth function h : Rd → R as
+                                                 Z 1
+                        h(x) − Ez∼P [h(γ(z))] =      Ez∼P ⟨γ̇z,r (x), ∇h(γz,r (x))⟩ dr
+                                                  0                                                     (9)
+                                              = Ez∼P, r∼Unif([0,1]) ⟨γ̇z,r (x), ∇h(γz,r (x))⟩ ,
+
+where γ̇z,r (x) = dr
+                  d
+                     γz,r (x) is the path derivative with respect to r. This inspires us to consider
+
+                                      Wr,z,x := ⟨γ̇z,r (x), ∇f (x+ ) − ∇f (γz,r (x))⟩ ,                      (10)
+
+so that
+
+                                              ν(x) ∝ q(x) exp(Er,z Wr,z,x ) ,
+
+where the expectation Er,z [·] is taken over r ∼ Unif([0, 1]) and z ∼ P . Again, we will truncate Wr,z,x to
+ensure that the estimator lies in [−B, B].
+For better dimension dependence, we consider the following path function (b
+                                                                          x = x0 − η∇f (x+ )):
+
+                                           γz,r (x) = ar x + (1 − ar )b
+                                                                      x + br z ,
+                                                                                                             (11)
+                                           ar = sin(πr/2) , br = cos(πr/2) ,
+
+so that γ̇z,r (x) = a′r (x − x
+                             b) + b′r z.
+                                                                                                         s
+Assumption 3.2. There exists s ∈ [0, 1] and βs ≥ 0 such that ∥∇f (x) − ∇f (y)∥ ≤ βs ∥x − y∥ for all
+x, y ∈ Rd .
+Theorem 3.3. Suppose that Assumption 3.2 holds, B = Θ(1), and ∥x0 − η∇f (x+ ) − x+ ∥ ≤ (dη)1/2 .
+Consider instantiating Algorithm 1 with the choices q = N(x0 − η∇f (x+ ), ηI), and Wx the law of ClipB (Wr,z,x ),
+where Wr,z,x is defined in (10)-(11) and z ∼ N(0, ηI), r ∼ Unif([0, 1]). Then, the law νb of Algorithm 1 satisfies
+Dχ2 (ν ∥ νb) ≤ δ 2 , provided that
+                                                           sβs2            1/(1+s)
+                                   η −1 ≫ βs2 ds log(1/δ) + 1−s  log2 (1/δ)          .
+                                                           d
+
+Note that x0 − η∇f (x+ ) − x+ = 0 when x+ = proxηf (x0 ), that is, the requirement of Theorem 3.3 is that we
+can approximately take a proximal step on f from x0 .
+Theorem 3.3 interpolates between the Lipschitz case s = 0, which requires η −1 ≫ β02 log(1/δ), and the smooth
+case s = 1, which requires η −1 ≫ β1 d1/2 log(1/δ). This recovers the result of Fan et al. (2023), except that
+we only use first-order queries; we spell out the implications for log-concave sampling in Section 5.
+
+
+4     Diffusion sampling
+A key insight is that sampling from the backward transition kernel (4), given access to a score estimate sk , is
+a special case of the setup of Section 3, except that we only have approximately correct first-order evaluations.
+This leads to the template Algorithm 2 for high-accuracy diffusion sampling. Throughout this section, we
+adopt the following proposal distribution ρ:
+
+                              ρk (· | Xk+1 ) = N αk−1 Xk+1 + αk ηk sk+1 (Xk+1 ), η k I ,                    (12)
+                                                                                      
+
+where η k is given by 1/η k = 1/ηk + 1/σk2 . This corresponds to appropriately applying the exponential
+integrator to the backward SDE. The reason we choose Eq. (12) as the proposal is detailed in Theorem E.10,
+
+
+                                                             7
+where we show that this choice is almost the minimizer of the KL divergence to the true transition distribution
+ρk .
+In the following, we show how to choose the “corrector” distributions Wxk for k ∈ [K].
+
+Algorithm 2 Backward diffusion sampling
+  Input: Score estimates {sk }k∈[K] , initial distribution pbK , parameters (αk , ηk )k∈[K]
+  Sample XK ∼ pbK .
+  for k = K − 1, . . . , 1 do
+    Sample Xk ← FORS(B, qk , (Wxk )x∈Rd ).
+  end for
+  Output: X1
+
+
+We state all our guarantees for sampling from the early stopped distribution p1 , the law of X1 ∼ N α0 X0 , σ02 I
+                                                                                                                                
+
+with X0 ∼ pdata ; see the discussion after the theorem.
+
+4.1     Intrinsic dimension
+Our result will be based on the following notion of intrinsic dimension of the data distribution pdata (Li and
+Yan, 2024).
+Definition 4.1 (Intrinsic dimension). For any distribution p and r ≥ 0, let N (p; r) be the r-covering number
+of supp(p) under Euclidean norm ∥·∥. Define the intrinsic dimension of p as
+                                                                  r2 
+                                dimσ2 (p) := 1 ∨ inf log N (p; r) + 2 ∧ d.
+                                                 r≥0               σ
+We denote d⋆ := dimσ02 /α20 (pdata ) to be the intrinsic dimension of the data distribution (note that σ02 /α02 is
+the “real” variance of X1 ∼ N α0 X0 , σ02 I ), and the intrinsic dimension d⋆ is no larger than the embedding
+                                            
+
+dimension d.
+Example 4.2 (Low-dimensional manifold). Suppose that the data distribution pdata is supported on a compact
+k-dimensional manifold X ⊂ Rd . Then it holds that log N (pdata ; r) ≲ k log(R/r) (where R is the diameter of
+X ) and hence d⋆ = O(k).
+                   e
+
+We note that d⋆ also captures various “dimension-free” settings.4 For example, when the support of pdata has
+at most N elements, then d⋆ ≤ log N , and this is exactly the setting considered in Li et al. (2025a). Further,
+                                                                                   α2 R 2
+when the support of pdata is contained in a ball of radius R, it is clear that d⋆ ≤ σ0 2 , and this captures the
+                                                                                       0
+setting of Gatmiry et al. (2026).
+
+4.2     Algorithm
+Consider instantiating the subroutine        FORS in Algorithm 2 with the following choices: X̄k = αk−1 Xk+1 +
+αk ηk sk+1 (Xk+1 ), qk = N X̄k , η k I , and Wxk is the law of
+                                       
+
+                                                                                                 
+                         cr,z,bx,x := ClipB λk ⟨γ̇z,r,bx (x), Dk (γz,r,bx (x)) − Dk+1 (Xk+1 )⟩ ,
+                         W
+
+where λk = ᾱσ2k , z ∼ N 0, 12 η k I , x
+                                       b ∼ N X̄k , 21 η k I , r ∼ Unif([0, 1]), and γz,r,X̄k is the path function given by
+                                                          
+                k
+
+
+                            γz,r,bx (x) := ar x + (1 − ar )b
+                                                           x + br z ,                                                        (13)
+                                     1            2π                2    2π
+                                                                                                                             (14)
+                                                                                      
+                            ar :=        1 + 2 cos    (1 − r) , br := √ sin    (1 − r) .
+                                     3              3                   3    3
+   4 Formally, in the setting of Li et al. (2025a); Gatmiry et al. (2026), the data distribution is assumed to be of the form
+
+p⋆ ∗ N 0, σ⋆2 I , where p⋆ is either supported on N points (Li et al., 2025a) or the ball B(R) (Gatmiry et al., 2026). Our results
+               
+encompass such settings     as we can regard pdata = p⋆ , α0 = 1, and σ0 = σ⋆ , and then Theorem 4.3 provides guarantees for
+p1 = p⋆ ∗ N 0, σ⋆2 .
+                   
+
+
+
+                                                                8
+The crucial property is that a0 = b1 = 0 and a1 = b0 = 1,
+                                          1             1
+                                  a2r +     (1 − ar )2 + b2r ≡ 1 ,                 ∀r ∈ [0, 1] .               (15)
+                                          2             2
+
+Theorem 4.3. Suppose that δ ∈ (0, 12 ], B = Θ(1), and for any k ∈ [K], it holds that αk2 ηk ≪ ηk+1 and
+
+                                            σk2
+                                                ≫ d⋆ log(1/δ) + log2 (1/δ) .                                   (16)
+                                            ηk
+
+Consider instantiating the subroutine FORS in Algorithm 2 as above. Let pb1 be the law of X1 generated by
+Algorithm 2. Then
+                                                                                    K
+                                                                                    X
+                              DKL (p1 ∥ pb1 ) ≲ DKL (pK ∥ pbK ) + Kδ +                    ηk ε2k,score ,
+                                                                                    k=1
+
+
+Next, we describe the implications of Theorem 4.3 for diffusion model sampling. We should always choose
+B = Θ(1) and we denote G := C(d⋆ + log(K/δ)) log(K/δ) for a sufficiently large constant C from Eq. (16).
+Then, in the variance-preserving setting:
+                            2                       2
+                         1−σk+1                  1−σk+1
+   • Recall that αk2 =    1−σk2   and σk+1
+                                       2
+                                           =      1−σk2 (σk2 + ηk ).
+                                        2
+                        σ2             σk+1     2
+                                               σk
+   • The condition ηk ≤ Gk reduces to 1−σ         2 · 1 + G .
+                                                          1
+                                                            
+                                          2 ≤ 1−σ
+                                                 k+1           k
+
+
+   • This implies that as long as K ≥ O(G log(1/(δ̄σ02 ))), we can guarantee that 1 − σK
+                                                                                       2
+                                                                                         ≤ δ̄.
+   • From known results on the convergence of the forward process, 1 − σK ≤ δ̄ and pbK = N 0, σK I imply
+                                                                        2                      2
+                                                                                                  
+
+     that DKL (pK ∥ pbK ) ≲ δ̄ E∥X0 ∥2 .
+By the above calculation, we can show the following corollary. We denote M22 := EX0 ∼pdata ∥X0 ∥2 to be the
+second moment of pdata .
+Corollary 4.4. In the variance-preserving setting, for any δ ∈ (0, 21 ], σ0 > 0, there exists a schedule (σk )k∈[K]
+such that
+
+                                  K ≤ O (d⋆ + log(κ/δ)) log2 (d⋆ κ/δ) ,
+                                                                           
+
+                                                                                 
+where κ := M22 /σ02 + 1, and Algorithm 2 can be instantiated with pbK = N 0, σK
+                                                                              2
+                                                                                I , so that
+
+                                                                    K
+                                                                    X
+                                          DKL (p1 ∥ pb1 ) ≲ δ 2 +           ηk ε2k,score .
+                                                                    k=1
+
+Further, the number of queries made by Algorithm 2 is O(K) with probability at least 1 − δ.
+This governs the complexity of sampling from the early stopped distribution p1 . To convert this into a
+guarantee for sampling from pdata itself, we can note that W22 (pdata , p1 ) ≤ (1 − α0 )2 E∥X0 ∥2 + σ02 d. This can
+be made at most δ 2 by choosing σ02 ≍ δ 2 /(d + M22 ).
+                                                                              2       PK
+In terms of the bounded Lipschitz metric, this implies that DBL (pdata , pb1 ) ≲ δ 2 + k=1 ηk ε2k,score with a total
+complexity of
+
+                                                               d + M2 
+                                                  d⋆ · log3             2
+                                                                               .
+                                                                   δ2
+
+Note that this guarantee imposes no assumptions on pdata beyond a second moment bound, and depends on
+pdata through the intrinsic dimension d⋆ of pdata instead of the embedding dimension d. This improves upon
+
+
+                                                              9
+prior works Benton et al. (2024); Conforti et al. (2025) which achieved O(d/δ
+                                                                        e     2
+                                                                                ) under these assumptions,
+and Li and Yan (2025); Jain and Zhang (2026) which recently improved the complexity to O(d/δ).
+                                                                                           e
+
+Additionally, we can derive KL convergence to pdata assuming that the data distribution pdata is log-
+smooth with parameter L (in this case necessarily d⋆ = d). In this case, we consider generating X0 ∼
+N α0−1 X1 + α0 η0 s1 (X1 ), η0 I by one extra DDPM step.5 Then, by Corollary E.11, we can choose σ02 ≍ δ/(dL)
+                                         PK
+to ensure that DKL (pdata ∥ pb0 ) ≲ δ 2 + k=1 ηk ε2k,score with a total complexity of
+
+                                                             d + L + M2 
+                                                 d · log3               2
+                                                                             .
+                                                                   δ2
+
+4.3    Refined analysis with non-uniform Lipschitz condition
+                                                                                                  √
+In the following, we provide a refined upper bound, showing that our algorithm in fact achieves       d-complexity
+under the non-uniform Lipschitz condition, following Jiao and Li (2024); Jiao et al. (2025).
+From now on, we focus on the variance-exploding setting, i.e., αk ≡ 1 for all k ∈ [K].6 To describe the
+non-uniform Lipschitz condition, we consider the continuous process qτ := pdata ∗ N(0, τ I) (i.e., pk = qσk2 ).
+We define mτ (y) := E[Y0 | Yτ = y] to be the conditional mean function (i.e., D⋆k (·) = mσk2 (·)), and
+∇mτ (y) = τ1 Cov(Y0 | Yτ = y).
+Assumption 4.5 (Non-uniform Lipschitz condition). For any δ > 0, there is a parameter Lop,δ ≥ 1 such
+that for any τ ≥ σ02 ,
+                                                                     δ
+                                       PYτ ∼qτ ∥∇mτ (Yτ )∥op > Lop,δ ≤ 5 .                                    (17)
+                                                                      d⋆
+
+We note that by Corollary E.4, Assumption 4.5 holds unconditionally with Lop,δ = O(d⋆ + log(1/δ)). In
+other words, the score function s⋆k is smooth “with high probability”. Further, when pdata is log-concave,
+Assumption 4.5 holds with Lop,δ ≡ 1 for any δ ≥ 0. As shown in Jiao et al. (2025), when pdata =
+PH
+   h=1 ph N µh , σh is a mixture of H Gaussian distributions, it holds that Lop,δ ≤ O(log(H) log(d/δ)) (see
+                  2
+                    
+
+also Proposition E.8).
+
+Lipschitz condition under Frobenius norm. In addition to Assumption 4.5, to state our result in the
+most unified form, we introduce the following assumption in terms of Frobenius norm. We will discuss later
+how it is in fact implied by Assumption 4.5. In Appendix E.5, we show that controlling the Frobenius norm
+of ∇mτ (Yτ ) is in fact necessary for any sampling scheme based on Gaussian approximations of the backward
+kernel (4).
+Assumption 4.6 (Non-uniform Lipschitz condition; Frobenius norm). For any δ > 0, there is a parameter
+LF,δ ≥ 1 such that for any τ ≥ σ02 ,
+                                                                    δ
+                                        PYτ ∼qτ ∥∇mτ (Yτ )∥F > LF,δ ≤ 5 .                                     (18)
+                                                                     d⋆
+
+Proposition 4.7. Suppose that Assumption 4.5 holds with Lop,δ . Then Assumption 4.6 also holds with
+                                  q
+                         LF,δ ≤ C Lop,δ/2 (d⋆ + log(1/δ)) ,      ∀δ ∈ (0, 1) .
+
+
+For any k ∈ [K], we define pek to be the distribution of Xk′ generated by one-step   DDPM with true score
+function, i.e., Xk+1 ∼ pk+1 and Xk′ ∼ N αk−1 Xk+1 + αk ηk s⋆k+1 (Xk+1 ), η k I . The following assumption
+                                                                              
+
+requires that the denoiser function mσk2 is also smooth with high probability under the distribution pek .
+  5We do not apply FORS so that we do not need access to s ≈ ∇ log p
+                                                              0          data .
+                                                                      ek = 1 Xk .
+  6 This is without loss of generality, because we can always rescale X
+                                                                            ᾱ
+                                                                             k
+
+
+
+
+                                                              10
+Assumption 4.8. For any δ, the parameter LF,δ in Assumption 4.6 also satisfies
+                                                                      δ
+                                     PXk′ ∼epk ∥∇mσk2 (Xk′ )∥F > LF,δ ≤ 5 .                                 (19)
+                                                                       d⋆
+
+Theorem 4.9. Suppose that Assumption 4.6 and Assumption 4.8 hold, δ ∈ (0, 12 ], B = Θ(1), and
+
+                                         σk2
+                                             ≫ LF,δ log(d⋆ /δ) + log2 (1/δ) .                               (20)
+                                         ηk
+Consider instantiating the subroutine FORS in Algorithm 2 as above. Let pb1 be the law of X1 generated by
+Algorithm 2. Then
+                                                                           K
+                                                                           X
+                               DKL (p1 ∥ pb1 ) ≲ DKL (pK ∥ pbK ) + Kδ +          ηk ε2k,score .
+                                                                           k=1
+
+
+Following the reasoning of the preceding subsection, Theorem 4.9 implies a complexity of
+                                                               d + M2 
+                                                LF,δ · log3           2
+                                                                 δ2
+                       2            PK
+to reach DBL (b
+              p1 , pdata ) ≲ Kδ +    k=1 ηk εk,score .
+                                             2
+
+
+Proposition 4.10. Suppose that there are parameters LF ≥ Lop ≥ 1 and M ≥ 1 such that Assumption 4.5
+and Assumption 4.6 hold, and Lop,δ ≤ Lop · polylog(M/δ). Then, Assumption 4.8 holds with L′F,δ ≤ LF,δ/4
+as long as
+
+                           σk2                             2/3 1/3
+                               ≫ (LF,δ/4 + min{d1/3 L2/3
+                                                     op , d⋆ Lop }) · polylog(d⋆ M/δ).
+                           ηk
+
+Therefore, the implied complexity in terms of Lop is
+
+                                  np               o            d + M + M2 
+                                            2/3                   ⋆       2
+                               min  dLop , d⋆ L1/3
+                                                op   · polylog                .
+                                                                     δ2
+
+5    Log-concave sampling
+In this section, we briefly describe the implications of our results (Theorem 3.3) for the problem of sampling
+from a density µ ∝ e−f under log-concavity, or more generally, isoperimetric conditions. The key connection
+lies in the proximal sampler (Lee et al., 2021; Chen et al., 2022), which is an instance of the Gibbs sampler in
+which the target distribution is the augmented density
+                                                              1          
+                                     e(x, y) ∝ exp −f (x) −
+                                     µ                           ∥y − x∥2 .
+                                                              2η
+See Algorithm 3.
+Algorithm 3 hinges on being able to implement the restricted Gaussian oracle (RGO):
+                                                             1         
+                              RGOf,η,y (x) ∝x exp −f (x) −      ∥y − x∥2 .
+                                                             2η
+Convergence of Algorithm 3 was shown in Lee et al. (2021) under log-concavity of µ, and in Chen et al. (2022)
+under weaker isoperimetric assumptions. On the other hand, note that the RGO is exactly a Gaussian tilt
+distribution, which we considered in Section 3. Hence, implementing the RGO step using FORS leads to novel
+high-accuracy sampling results for log-concave (and isoperimetric) distributions, without assuming access to
+
+
+                                                          11
+Algorithm 3 Proximal sampler
+  Input: Gradient ∇f , step size η > 0
+  for n = 1, 2, 3, . . . , N do
+    Sample Yn ∼ N(Xn , ηI).
+    Sample Xn+1 ∼ RGOf,η,Yn .
+  end for
+  Output XN .
+
+
+zeroth-order queries for f . Almost all previous approaches (e.g., rejection sampling, Metropolis–Hastings)
+required zeroth-order queries, whereas algorithms using only first-order queries typically arise as discretizations
+of diffusion processes and the resulting discretization error degraded their accuracy guarantees. A notable
+exception is the result of Lu and Wang (2022) on the zigzag sampler, an example of a PDMP, which achieved
+a complexity of O(κ
+                 e 2 d3/2 log5/2 (1/δ)) evaluations of partial derivatives of f , under strong-log-concavity and
+given a warm start, where κ is the condition number.
+We only summarize some representative results here, and defer a full presentation to Appendix G. Let µ0 , µ
+                                                                                                          b
+denote the initialization and output of Algorithm 3, and in all cases we track the number of queries to a
+first-order and proximal oracle for f in expectation.
+Suppose that f is smooth (s = 1 in Assumption 3.2).
+    • Under a log-Sobolev inequality, we obtain Dχ2 (b µ ∥ µ) ≤ ε2 in O(κ
+                                                                      e (d1/2 log3/2 (R/ε2 ) + log2 (R/ε2 )))
+      queries, where R := log(1 + Dχ2 (µ0 ∥ µ)) and κ := CLSI β1 .
+    • Under a Poincaré inequality, we obtain Dχ2 (b
+                                                  µ ∥ µ) ≤ ε2 in O(κ
+                                                                 e (d1/2 log1/2 (1/ε) + log(1/ε)) log(χ2 /ε2 ))
+      queries, where χ 2 :=
+                            Dχ2 (µ0 ∥ µ) and κ := CPI β1 .
+    • Under log-concavity, we obtain DKL (b
+                                          µ ∥ µ) ≤ ε2 in O(β
+                                                         e 1 d1/2 W 2 (µ0 , µ)/ε2 ) queries. In addition, recent
+                                                                   2
+      progress toward KLS (Klartag, 2023) implies CPI (µ) ≤ O(log d) · ∥Eµ [XX ⊤ ]∥op under log-concavity,
+      and hence our previous result also implies a high-accuracy sampling guarantee for any log-concave µ
+      (albeit relying on log χ2 ).
+Suppose now that f is Lipschitz (s = 0 in Assumption 3.2).
+    • Under a Poincaré inequality, we obtain Dχ2 (b
+                                                  µ ∥ µ) ≤ ε2 in O(C
+                                                                 e PI β 2 log(1/ε) log(χ2 /ε2 )) queries.
+                                                                       0
+
+    • Under log-concavity, we obtain DKL (b
+                                          µ ∥ µ) ≤ ε2 in O(β
+                                                         e 2 W 2 (µ0 , µ)/ε2 ) queries.
+                                                             0 2
+
+
+
+6     Conclusion
+In this work, we have presented high-accuracy algorithms for diffusion sampling which operate under minimal
+data assumptions (Theorem 4.3), with improved dimension dependence under a Lipschitz score assumption
+(Theorem 4.9). With regards to the dependence on the target accuracy, our results improve exponentially
+over all prior works. Our framework also has implications for log-concave sampling (Section 5) using only
+first-order queries.
+Although this is a primarily theoretical work, we are working toward implementation and experimental
+evaluation, which will be left for future work.
+
+
+Acknowledgments
+We thank Sam Power for bringing to our attention useful references. We acknowledge support from ARO
+through award W911NF-21-1-0328, Simons Foundation, and the NSF through awards DMS-2031883 and
+PHY-2019786, the DARPA AIQ program, and AFOSR FA9550-25-1-0375. CD is supported by a Simons
+
+
+
+
+                                                        12
+Investigator Award, a Simons Collaboration on Algorithmic Fairness, ONR MURI grant N00014-25-1-2116,
+and ONR grant N00014-25-1-2296.
+
+
+References
+Jason M. Altschuler and Sinho Chewi. Faster high-accuracy log-concave sampling via algorithmic warm
+  starts. J. ACM, 71(3), 6 2024.
+Iskander Azangulov, George Deligiannidis, and Judith Rousseau. Convergence of diffusion models under the
+   manifold hypothesis in high-dimensions. arXiv preprint arXiv:2409.18804, 2024.
+Dominique Bakry, Ivan Gentil, and Michel Ledoux. Analysis and geometry of Markov diffusion operators,
+ volume 348 of Grundlehren der Mathematischen Wissenschaften [Fundamental Principles of Mathematical
+ Sciences]. Springer, Cham, 2014.
+Joe Benton, Valentin De Bortoli, Arnaud Doucet, and George Deligiannidis. Nearly d-linear convergence
+  bounds for diffusion models via stochastic localization. In The Twelfth International Conference on Learning
+  Representations, 2024.
+Alexandros Beskos and Gareth O. Roberts. Exact simulation of diffusions. Ann. Appl. Probab., 15(4):
+  2422–2444, 2005.
+Alexandros Beskos, Omiros Papaspiliopoulos, and Gareth O Roberts. Retrospective exact simulation of
+  diffusion sample paths with applications. Bernoulli, 12(6):1077–1098, 2006.
+Hongrui Chen, Holden Lee, and Jianfeng Lu. Improved analysis of score-based generative modeling: user-
+ friendly bounds under minimal smoothness assumptions. In International Conference on Machine Learning,
+ pages 4735–4763. PMLR, 2023a.
+Sitan Chen, Sinho Chewi, Holden Lee, Yuanzhi Li, Jianfeng Lu, and Adil Salim. The probability flow ODE is
+  provably fast. In A. Oh, T. Neumann, A. Globerson, K. Saenko, M. Hardt, and S. Levine, editors, Advances
+  in Neural Information Processing Systems, volume 36, pages 68552–68575. Curran Associates, Inc., 2023b.
+Sitan Chen, Sinho Chewi, Jerry Li, Yuanzhi Li, Adil Salim, and Anru R. Zhang. Sampling is as easy as learning
+  the score: theory for diffusion models with minimal data assumptions. In The Eleventh International
+  Conference on Learning Representations, 2023c.
+Yongxin Chen, Sinho Chewi, Adil Salim, and Andre Wibisono. Improved analysis for a proximal algorithm
+  for sampling. In Po-Ling Loh and Maxim Raginsky, editors, Proceedings of Thirty Fifth Conference on
+  Learning Theory, volume 178 of Proceedings of Machine Learning Research, pages 2984–3014. PMLR, 7
+  2022.
+Sinho Chewi. Log-concave sampling. Forthcoming, 2026. Available online at https://chewisinho.github.io/.
+Sinho Chewi, Murat A. Erdogdu, Mufan (Bill) Li, Ruoqi Shen, and Matthew S. Zhang. Analysis of Langevin
+  Monte Carlo from Poincaré to log-Sobolev. Found. Comput. Math., 2024.
+Giovanni Conforti, Alain Durmus, and Marta Gentiloni Silveri. KL convergence guarantees for score diffusion
+  models under minimal data assumptions. SIAM J. Math. Data Sci., 7(1):86–109, 2025.
+Jiaojiao Fan, Bo Yuan, and Yongxin Chen. Improved dimension dependence of a proximal algorithm for
+  sampling. In Gergely Neu and Lorenzo Rosasco, editors, Proceedings of Thirty Sixth Conference on Learning
+  Theory, volume 195 of Proceedings of Machine Learning Research, pages 1473–1521. PMLR, 7 2023.
+Xuefeng Gao and Lingjiong Zhu. Convergence analysis for general probability flow ODEs of diffusion models
+ in Wasserstein distances. In Yingzhen Li, Stephan Mandt, Shipra Agrawal, and Emtiyaz Khan, editors,
+ Proceedings of the 28th International Conference on Artificial Intelligence and Statistics, volume 258 of
+ Proceedings of Machine Learning Research, pages 1009–1017. PMLR, 5 2025.
+Xuefeng Gao, Hoang M Nguyen, and Lingjiong Zhu. Wasserstein convergence guarantees for a general class
+ of score-based generative models. Journal of Machine Learning Research, 26(43):1–54, 2025.
+
+
+                                                     13
+Khashayar Gatmiry, Sitan Chen, and Adil Salim. High-accuracy and dimension-free sampling with diffusions.
+ arXiv preprint arXiv:2601.10708, 2026.
+Daniel Zhengyu Huang, Jiaoyang Huang, and Zhengjiang Lin. Convergence analysis of probability flow ODE
+  for score-based generative models. IEEE Transactions on Information Theory, 2025a.
+Daniel Zhengyu Huang, Jiaoyang Huang, and Zhengjiang Lin. Fast convergence for high-order ODE solvers
+ in diffusion probabilistic models. arXiv preprint arXiv:2506.13061, 2025b.
+Xunpeng Huang, Difan Zou, Hanze Dong, Zhang Zhang, Yian Ma, and Tong Zhang. Reverse transition
+ kernel: a flexible framework to accelerate diffusion inference. Advances in Neural Information Processing
+ Systems, 37:95515–95578, 2024.
+Xunpeng Huang, Yingyu Lin, Nikki L. Kuang, Hanze Dong, Difan Zou, Yian Ma, and Tong Zhang. Almost
+ linear convergence under minimal score assumptions: quantized transition diffusion, 2025c.
+Zhihan Huang, Yuting Wei, and Yuxin Chen. Denoising diffusion probabilistic models are optimally adaptive
+  to unknown low dimensionality. Mathematics of Operations Research, 2026.
+Nishant Jain and Tong Zhang. A sharp KL convergence analysis for diffusion models under minimal
+  assumptions. In The Fourteenth International Conference on Learning Representations, 2026.
+Yuchen Jiao and Gen Li. Instance-dependent convergence theory for diffusion models. arXiv preprint
+ arXiv:2410.13738, 2024.
+Yuchen Jiao, Yuchen Zhou, and Gen Li. Optimal convergence analysis of DDPM for general distributions.
+ arXiv preprint arXiv:2510.27562, 2025.
+MS Keane and George L. O’Brien. A Bernoulli factory. ACM Transactions on Modeling and Computer
+ Simulation (TOMACS), 4(2):213–219, 1994.
+Bo’az Klartag. Logarithmic bounds for isoperimetry and slices of convex sets. arXiv preprint arXiv:2303.14938,
+  2023.
+Holden Lee, Jianfeng Lu, and Yixin Tan. Convergence of score-based generative modeling for general data
+ distributions. In Shipra Agrawal and Francesco Orabona, editors, Proceedings of the 34th International
+ Conference on Algorithmic Learning Theory, volume 201 of Proceedings of Machine Learning Research,
+ pages 946–985. PMLR, 2 2023.
+Yin Tat Lee, Ruoqi Shen, and Kevin Tian. Structured logconcave sampling with a restricted Gaussian oracle.
+  In Mikhail Belkin and Samory Kpotufe, editors, Proceedings of Thirty Fourth Conference on Learning
+ Theory, volume 134 of Proceedings of Machine Learning Research, pages 2993–3050. PMLR, 8 2021.
+Gen Li and Changxiao Cai. Provable acceleration for diffusion models under minimal assumptions. arXiv
+ preprint arXiv:2410.23285, 2024.
+Gen Li and Yuling Yan. Adapting to unknown low-dimensional structures in score-based diffusion models.
+ Advances in Neural Information Processing Systems, 37:126297–126331, 2024.
+Gen Li and Yuling Yan. O(d/T ) convergence theory for diffusion probabilistic models under minimal
+ assumptions. In The Thirteenth International Conference on Learning Representations, 2025.
+Gen Li, Yuting Wei, Yuxin Chen, and Yuejie Chi. Towards faster non-asymptotic convergence for diffusion-
+ based generative models. arXiv preprint arXiv:2306.09251, 2023.
+Gen Li, Yu Huang, Timofey Efimov, Yuting Wei, Yuejie Chi, and Yuxin Chen. Accelerating convergence of
+ score-based diffusion models, provably. In Ruslan Salakhutdinov, Zico Kolter, Katherine Heller, Adrian
+ Weller, Nuria Oliver, Jonathan Scarlett, and Felix Berkenkamp, editors, Proceedings of the 41st International
+ Conference on Machine Learning, volume 235 of Proceedings of Machine Learning Research, pages 27942–
+ 27954. PMLR, 7 2024a.
+Gen Li, Yuting Wei, Yuejie Chi, and Yuxin Chen. A sharp convergence theory for the probability flow ODEs
+  of diffusion models. arXiv preprint arXiv:2408.02320, 2024b.
+
+
+                                                     14
+Gen Li, Changxiao Cai, and Yuting Wei. Dimension-free convergence of diffusion models for approximate
+ Gaussian mixtures. arXiv preprint arXiv:2504.05300, 2025a.
+Gen Li, Yuchen Zhou, Yuting Wei, and Yuxin Chen. Faster diffusion models via higher-order approximation.
+ arXiv preprint arXiv:2506.24042, 2025b.
+Jiadong Liang, Zhihan Huang, and Yuxin Chen. Low-dimensional adaptation of diffusion models: convergence
+  in total variation (extended abstract). In Nika Haghtalab and Ankur Moitra, editors, Proceedings of Thirty
+  Eighth Conference on Learning Theory, volume 291 of Proceedings of Machine Learning Research, pages
+  3723–3729. PMLR, 7 2025.
+Jianfeng Lu and Lihan Wang. Complexity of zigzag sampling algorithm for strongly log-concave distributions.
+  Stat. Comput., 32(3):Paper No. 48, 12, 2022.
+Serban Nacu and Yuval Peres. Fast simulation of new coins from old. Ann. Appl. Probab., 15(1A):93–115,
+  2005.
+Omiros Papaspiliopoulos. Monte Carlo probabilistic inference for diffusion processes: a methodological
+ framework. In Bayesian time series models, pages 82–103. Cambridge Univ. Press, Cambridge, 2011.
+Yury Polyanskiy and Yihong Wu. Information theory: From coding to learning. Cambridge university press,
+  2025.
+Peter Potaptchik, Iskander Azangulov, and George Deligiannidis. Linear convergence of diffusion models
+  under the manifold hypothesis. In Nika Haghtalab and Ankur Moitra, editors, Proceedings of Thirty Eighth
+ Conference on Learning Theory, volume 291 of Proceedings of Machine Learning Research, pages 4668–4685.
+  PMLR, 7 2025.
+Jiaqi Tang and Yuling Yan. Adaptivity and convergence of probability flow ODEs in diffusion generative
+  models. arXiv preprint arXiv:2501.18863, 2025.
+Wolfgang Wagner. Monte Carlo evaluation of functionals of solutions of stochastic differential equations.
+ Variance reduction and numerical examples. Stochastic Anal. Appl., 6(4):447–468, 1988.
+Martin J. Wainwright. Score-based sampling without diffusions: guidance from a simple and modular scheme.
+ arXiv preprint arXiv:2512.24152, 2025.
+Matthew S. Zhang, Stephen Huan, Jerry Huang, Nicholas M. Boffi, Sitan Chen, and Sinho Chewi. Sublinear
+ iterations can suffice even for DDPMs. arXiv preprint arXiv:2511.04844, 2025.
+
+
+
+
+                                                    15
+A      Discussion
+A.1     Concurrent work
+In independent and concurrent work, Gatmiry et al. (2026) study an accelerated ODE flow and remarkably
+obtain a high-accuracy guarantee under a set of structural assumptions. This is highly non-trivial since,
+as discussed in the introduction, prior works based on higher-order methods incur implicit exponential
+dependencies on problem parameters and the order of the method. Their results rely on the following
+conditions:
+ (A1) The data distribution satisfies pdata = p⋆ ∗ N 0, σ⋆2 I , where p⋆ is supported on a ball of radius R.
+                                                             
+
+ (A2) Sub-exponential score error : for some εscore = O(δ),
+                                                      e
+
+                                       PX∼pt (∥st (X) − s⋆t (X)∥ ≥ u) ≤ exp(−u/εscore ) .
+
+ (A3) The score estimates (st )t∈[T ] are Lipschitz.
+
+Under these assumptions, Gatmiry et al. (2026) propose a method with query complexity O
+                                                                                      e (R/σ⋆ )2 log2 (1/δ) .
+                                                                                                           
+
+In comparison with our results, we make the following remarks:
+    • The query complexity is recovered by Corollary 4.4, as the intrinsic dimension d⋆ can always be upper
+      bounded7 by (R/σ⋆ )2 . On one hand, when R/σ⋆ is constant, this guarantee is dimension-free. On the
+      other hand, R/σ⋆ could be large in many settings where d⋆ remains bounded.
+    • As noted by Gatmiry et al. (2026), (A1) indeed holds in the early stopping regime, i.e., the data
+      distribution actually corresponds to the early stopped distribution p1 . However, in this case, achieving
+      distributional closeness to the real data distribution p⋆ typically requires σ⋆ ≪ δ, and then we should
+      expect poly(1/δ) dependence,
+                              √      instead of a high-accuracy polylog(1/δ) dependence. Further, the bound
+      R may also scale with d in some settings.
+    • Assumption (A2) is substantially stronger than our average error condition (Definition 2.1). It is unclear
+      whether standard statistical learning procedures can achieve convergence guarantees expressed in terms
+      of sub-exponential tail bounds.
+    • Finally, while the analysis of Gatmiry et al. (2026) is specific to accelerated ODE-based diffusion models,
+      our approach applies more broadly to general first-order sampling methods, including log-concave
+      sampling (Section 5).
+
+
+B      Additional notation and technical tools
+For any function f : Rd → R such that Zf :=                  e−f (x) dx < +∞, we define µf to be the distribution over
+                                                       R
+                                                        Rd
+Rd with density µf (x) = Z1f e−f (x) .
+
+For ν ≪ µ, let Rλ (ν ∥ µ) := λ−1
+                               1
+                                              ) ] denote the Rényi divergence of order λ > 1. In addition, we
+                                           dν λ
+                                 log Eµ [( dµ
+define
+                                    dp λ
+                  Dλ (p ∥ q) := Ep         − 1,      D̄λ (p ∥ q) = max{Dλ (p ∥ q), Dλ (q ∥ p)} .         (21)
+                                    dq
+
+B.1     Functional inequalities
+Definition B.1 (PI). A probability distribution µ on Rd satisfies a Poincaré inequality (PI) with constant
+C if for all smooth and compactly supported functions ϕ : Rd → R,
+
+                                                  Varµ (ϕ) ≤ C Eµ ∥∇ϕ∥2 .
+  7 Formally, we instantiate Theorem 4.3 and Corollary 4.4 by regarding p                                                          2
+                                                                                                                                       
+                                                                            data = p⋆ , α0 = 1, and σ0 = σ⋆ so that p1 = p⋆ ∗N 0, σ⋆    ,
+and then Theorem 4.3 provides sampling guarantees for p1 .
+
+
+                                                               16
+We let CPI (µ) denote the smallest constant C such that µ satisfies PI with constant C.
+Definition B.2 (LSI). A probability distribution µ on Rd satisfies a log-Sobolev inequality (LSI) with
+constant C if for all smooth and compactly supported functions ϕ : Rd → R,
+                                      h        ϕ2 i
+                                    Eµ ϕ2 log          ≤ 2C Eµ ∥∇ϕ∥2 .
+                                              Eµ [ϕ2 ]
+We let CLSI (µ) denote the smallest constant C such that µ satisfies LSI with constant C.
+The following facts are standard, see Bakry et al. (2014) or Chewi (2026, Chapter 2).
+Lemma B.3 (Bakry–Émery). If µ is α-strongly log-concave, then CLSI (µ) ≤ α1 .
+Lemma B.4 (Holley–Stroock perturbation principle). Let µ and ν be probability measures such that
+1   dν                                                2
+b ≤ dµ ≤ b for some parameter b > 0. Then CLSI (ν) ≤ b CLSI (µ).
+
+
+B.2     Technical lemmas
+B.2.1    Tail estimates
+Lemma B.5.
+                                                                     η∥v∥2 
+                                   EW ∼N(0,ηI) exp(|⟨W, v⟩|) ≤ 2 exp          .
+                                                                        2
+         1
+For λ ≤ 2η ,
+                                                1            
+                                                     λ∥W + v∥2 ≤ exp dλη + λ∥v∥2 .
+                                                                                
+                              EW ∼N(0,ηI) exp
+                                                 2
+Further, for t ≥ 0,
+                                                                                      t2
+                                                                                                      
+                ⊤         ⊤
+                                                                  1                                t
+    Px∼N(v,Σ) |x Ax − v Av − tr(ΣA)| ≥ t ≤ 2 exp −                      min                      ,         .
+                                                                16∥Σ∥op       ∥Σ∥op ∥A∥2F + ∥Av∥2 ∥A∥op
+
+Proof. The first two statements are standard. For the third, for any A ⪯ 12 Σ−1 , we can calculate
+                                                                              s
+               1         1                                   1                det(Σ)
+                                                                                      e     1      
+ Ex∼N(v,Σ) exp    x⊤ Ax − v ⊤ Av = EW ∼N(0,Σ) exp v ⊤ AW + W ⊤ AW =                      exp ∥Av∥2Σe ,
+                2         2                                     2                 det(Σ)      2
+
+where Σ
+      e −1 = Σ−1 − A. Noting that Σ1/2 Σ
+                                       e −1 Σ1/2 = I − Σ1/2 AΣ1/2 ⪰ 1 I, we can bound
+                                                                    2
+
+                    det(Σ)
+                        e             1
+                                               ≤ exp tr(Σ1/2 AΣ1/2 ) + ∥Σ1/2 AΣ1/2 ∥2F ,
+                                                                                       
+                           =          1/2 1/2
+                    det(Σ)   det I − Σ AΣ
+where we use − log(1 − λ) ≤ λ + λ2 for λ ≤ 12 . Therefore, we have shown
+                            1                           
+                               x⊤ Ax − v ⊤ Av − tr(ΣA) ≤ exp ∥Σ1/2 AΣ1/2 ∥2F + ∥Av∥2Σ ,
+                                                                                     
+              Ex∼N(v,Σ) exp
+                             2
+as long as A ⪯ 12 Σ−1 . Then, by rescaling A ← λA and requiring |λ| ≤ 2∥Σ1/2 AΣ
+                                                                             1
+                                                                               1/2 ∥
+                                                                                     op
+                                                                                        , we have
+                                                                              1 
+        P |x⊤ Ax − v ⊤ Av − tr(ΣA)| ≥ t ≤ 2 exp λ2 ∥Σ1/2 AΣ1/2 ∥2F + ∥Av∥2Σ − λt ,
+                                          
+                                                                                                ∀t > 0 .
+                                                                                  2
+Suitably choosing λ gives, for all t ≥ 0,
+                                                                  t2
+                                                                                                       
+        ⊤        ⊤
+                                                                                              t
+    P |x Ax − v Av − tr(ΣA)| ≥ t ≤ 2 exp − min                                     ,
+                                                      16(∥Σ1/2 AΣ1/2 ∥2F + ∥Av∥2Σ ) 8∥Σ1/2 AΣ1/2 ∥op
+                                                                         t2
+                                                                                             
+                                                    1                                      t
+                                       ≤ 2 exp −         min                          ,            .
+                                                 16∥Σ∥op       ∥Σ∥op ∥A∥2F + ∥Av∥2 ∥A∥op
+
+
+
+
+                                                           17
+                                                              1−s
+Lemma B.6. Suppose that η > 0 and 0 ≤ λ ≤ d4sηs . Then, it holds that
+
+                                         EW ∼N(0,ηI) exp λ∥W ∥2s ≤ exp(2(ηd)s λ) .
+                                                                
+
+
+Proof. We use the inequality ws ≤ s · (ηd)w1−s + (1 − s) · (ηd)s for w ≥ 0. Therefore, as long as (ηd)
+                                                                                                    sλ
+                                                                                                       1−s ≤ 4η ,
+                                                                                                              1
+
+it holds that
+                       sλ                               
+ E exp λ∥W ∥2s ≤ E exp                2               s
+                                                            ≤ exp(2s(ηd)s λ + (1 − s)(ηd)s λ) ≤ exp(2(ηd)s λ) ,
+              
+                                ∥W  ∥   +  (1 − s)(ηd)  λ
+                        (ηd)1−s
+
+where the second inequality follows from Lemma B.5.
+
+
+Lemma B.7. For a random variable Y , we define the sub-exponential norm of Y as
+
+                                         ∥Y ∥ψ1 := inf{M > 0 : E exp(|Y |/M ) ≤ 2} .
+
+Then for any s ≥ 1 and t > 2s∥Y ∥ψ1 , we have E(|Y |s − ts )+ ≤ 4ts e−t/∥Y ∥ψ1 .
+Proof. Fix any M > ∥Y ∥ψ1 , and we only need to show E(|Y |s − ts )+ ≤ 4ts e−t/M for t ≥ 2sM . Without loss
+of generality we assume M = 1. Note that we have P(|Y | ≥ y) ≤ 2e−y/M for y ≥ 0. Therefore, for A ≥ 2s,
+                                           Z ∞                           Z ∞
+           s    s         s
+     E(|Y | − A )+ ≤ E|Y | I{|Y | ≥ A} = s     P(|Y | ≥ y) y s−1
+                                                                 dy ≤ 2s     e−y y s−1 dy ≤ 4sAs−1 e−A .
+                                                         A                                 A
+
+This is the desired upper bound.
+
+                                                                                                            2
+Lemma B.8. Suppose
+                dp
+                       p = N(u, ηI) and q = N(v, ηI). Then for δ ∈ (0, 1), as long as η ≥ 8 log(1/δ)∥u − v∥ ,
+it holds that p dq ≥ e ≤ δ.
+Lemma B.9. Suppose that (Bt )t≥0 is the d-dimensional Brownian motion and (Jt )t≥0 is a process of
+                                                                              Rt                 Rt
+symmetric random matrices adapted to the filtration of (Bt )t≥0 . Denote Zt := 0 Js dBs and Mt := 0 Js2 ds.
+Then for any R > 0, and distribution u over [0, T ],
+
+                                  P(Et∼u ∥Zt ∥2 ≥ 4R log(e/δ)) ≤ 2P(tr(MT ) ≥ R) + δ .
+
+Proof. For any vector v ∈ Rd and λ ∈ R, we know
+                                                                λ2     
+                                                E exp λ⟨v, Zt ⟩ − ∥v∥2Mt ≤ 1 .
+                                                                 2
+Taking expectation over v ∼ N(0, I), it holds that
+                                         1                              1                    
+                                 E exp        λ2 ∥Zt ∥2(I+λ2 Mt )−1 −      log det(I + λ2 Mt ) ≤ 1 .
+                                          2                              2
+Note that ∥Zt ∥2(I+λ2 Mt )−1 ≥ 1+λ2 ∥M
+                                    1
+                                      t ∥op
+                                            ∥Zt ∥2 and log det(I + λ2 Mt ) ≤ λ2 tr(Mt ), we know
+
+                     λ2                   2   λ2                             λ2                 2   λ2          
+   E exp                          Et ∥Z t ∥  −    tr(M T )  ≤ E Et exp                      ∥Z t ∥   −    tr(M t )   ≤ 1.
+               2(1 + λ2 ∥MT ∥op )              2                         2(1 + λ2 ∥Mt ∥op )            2
+
+Therefore, by Markov’s inequality, it holds that for any δ ∈ (0, 1) and λ > 0,
+
+                             P Et ∥Zt ∥2 ≥ 2(1 + λ2 ∥MT ∥op ) λ−2 log(1/δ) + tr(MT ) ≤ δ .
+                                                                                    
+
+
+Choosing λ−2 = R gives the desired upper bound.
+
+
+
+                                                                    18
+B.2.2   Change of measure and tilts
+Lemma B.10.
+                                                                                
+                                DKL (ν ∥ µ
+                                         b) ≤ 2DKL (ν ∥ µ) + log 1 + Dχ2 (µ ∥ µ
+                                                                              b) .
+
+
+                          µ . Then, we know that Eµ [e ] = 1 + Dχ (µ ∥ µ
+Proof. We define h = log db
+                         dµ                           h          2     b), and hence
+                                        h     dν        dν i
+          DKL (ν ∥ µ
+                   b) − DKL (ν ∥ µ) = Eν log      − log      = Eν [h]
+                                              dbµ       dµ
+                                    ≤ DKL (ν ∥ µ) + log Eµ [eh ] = DKL (ν ∥ µ) + log 1 + Dχ2 (µ ∥ µ
+                                                                                                    
+                                                                                                  b) ,
+
+where we use the Donsker–Varadhan variational inequality.
+
+
+Lemma B.11. Suppose that µ ∝ peh and µ
+                                     b ∝ qeh , such that |h| ≤ B. Then it holds that
+
+                                                      b) ≤ e4B Dχ2 (p ∥ q) .
+                                             Dχ2 (µ ∥ µ
+
+Proof. By definition,
+                                                    h µ(x) i         Eq [eh ]          h p(x)2
+                                                                                                   h(x)
+                                                                                                        i
+                     1 + Dχ2 (µ ∥ µ
+                                  b) = Ex∼µ                    =                · Ex∼q         · e        .
+                                                     µ
+                                                     b(x)           (Ep [eh ])2          q(x)2
+              2              2
+Note that p(x)
+          q(x)2 =
+                    p(x)
+                    q(x) − 1    + 2 p(x)
+                                    q(x) − 1, and hence
+
+                           h p(x)2        i        h p(x)     2          i
+                                     h(x)                             h(x)
+                    Ex∼q          · e       = Ex∼q         − 1    · e        + 2 Ep [eh ] − Eq [eh ] .
+                            q(x)2                     q(x)
+
+Hence, we can rewrite
+
+                                         Eq [eh ]         h p(x)     2
+                                                                             h(x)
+                                                                                  i  E [eh ]
+                                                                                       q
+                                                                                                  2
+                    Dχ2 (µ ∥ µ
+                             b) =                  · Ex∼q          − 1   · e       −           − 1
+                                       (Ep [eh ])2           q(x)                     Ep [eh ]
+                                                  h p(x)     2 i
+                                     ≤ e4B Ex∼q            −1      = e4B Dχ2 (p ∥ q) .
+                                                     q(x)
+
+
+
+Lemma B.12. Suppose that P, Q ∈ ∆(Z). Then, for h : Z → [0, 1],
+
+                                             EP [h] ≤ 3 EQ [h] + 4DH2 (P, Q) .
+
+Further, for any f : Z → [−1, 1], it holds that
+                                                    q
+                             |EP [f ] − EQ [f ]| ≤ 4 EQ [f 2 ] · DH2 (P, Q) + 4DH2 (P, Q) .
+
+Proof. We denote P (·) (resp. Q(·)) to be the density function of P (resp. Q). Then for any function
+f : Z → R,
+                                   Z                           2
+                               2
+            |EP [f ] − EQ [f ]| =       f (z) (P (z) − Q(z)) dz
+                                   Z Z         p         p           Z p     p
+                                 ≤     f (z)2 ( P (z) + Q(z))2 dz · ( P (z) − Q(z))2 dz
+                                    Z                                 Z
+                                      2                2         2
+                                                                   
+                                 ≤ 4DH (P, Q) · EQ [f ] + EP [f ] .
+
+
+                                                               19
+In particular, when h : Z → [0, 1], the inequality above implies that
+                                                                1
+                                           q
+             |EP [h] − EQ [h]| ≤ 2DH (P, Q) (EP [h] + EQ [h]) ≤ (EP [h] + EQ [h]) + 2DH2 (P, Q) ,
+                                                                2
+and hence it holds that EP [h] ≤ 3 EQ [h] + 4DH2 (P, Q).
+Now, we can bound
+
+                            |EP [f ] − EQ [f ]|2 ≤ 4DH2 (P, Q) · EQ [f 2 ] + EP [f 2 ]
+                                                                                      
+
+                                                  ≤ 16DH2 (P, Q) · EQ [f 2 ] + DH2 (P, Q) .
+                                                                                         
+
+
+This gives the desired upper bound.
+
+                         b ∝ µe−h , where |h| ≤ B. Then for any distribution ν, it holds that
+Lemma B.13. Suppose that µ
+
+                                               b) ≤ 4eB DKL (ν ∥ µ) + 4eB Eµ [h2 ] .
+                                      DKL (ν ∥ µ
+
+Proof. By definition,
+
+                 DKL (ν ∥ µ
+                          b) − DKL (ν ∥ µ) = Eν [log µ(x) − log µ
+                                                                b(x)]
+                                              = Eν [h] + log Eµ [e−h ] ≤ Eν [h] − Eµ [h] + cB Eµ [h2 ] ,
+             B
+where cB = e −B−1
+             B2   . By Lemma B.12, it holds that
+                                     q
+             |Eν [h] − Eµ [h]| ≤ 4    Eµ [h2 ]DH2 (ν, µ) + 4BDH2 (ν, µ) ≤ 2 Eν [h2 ] + (4B + 2)DH2 (ν, µ) .
+
+Combining the inequalities above with DH2 (ν, µ) ≤ 21 DKL (ν ∥ µ) completes the proof.
+
+
+Lemma B.14. For any ℓ > 1, it holds that
+
+                                       D̄ℓ (µf ∥ µg ) ≤ Ex∼µf [e2ℓ |f (x)−g(x)| − 1] .                             (22)
+
+Proof. By definition, we can write
+
+                                             µf (x)
+                                                    = eg(x)−f (x) Eµf [ef −g ] .
+                                             µg (x)
+
+Therefore, we have
+                                                µf ℓ−1                  ℓ−1
+                     1 + Dℓ (µf ∥ µg ) = Eµf              = Eµf [ef −g ]      · Eµf [e(ℓ−1)(g−f ) ]
+                                                µg
+                                                            2
+                                          ≤ Eµf e(ℓ−1)|f −g| ≤ Eµf [e2ℓ|f −g| ] .
+
+Similarly,
+                                µg ℓ                 −ℓ
+         1 + Dℓ (µg ∥ µf ) = Eµf       = Eµf [ef −g ]     · Eµf [eℓ(f −g) ] ≤ Eµf [e−ℓ(f −g) ] · Eµf [eℓ(f −g) ]
+                                µf
+                                        2
+                          ≤ Eµf eℓ|f −g| ≤ Eµf [e2ℓ|f −g| ] .
+
+Combining both inequalities completes the proof.
+
+
+
+
+                                                             20
+C     Analysis of FORS
+C.1    Proof of Theorem 3.1
+Proof of Theorem 3.1. Let xout denote the output of Algorithm 1. On a given iteration of the algorithm,
+conditional on the draw x ∼ q, the probability that the algorithm terminates on that iteration is
+                                   J                        h B + E[W | x] J i
+                                 hY   B + Wj             i
+                                                                       1
+                         a(x) = E                       x =E
+                                  j=1
+                                        2B                          2B
+                                    X e−2B (2B)J  B + E[W1 | x] J
+                               =                                                = eE[W1 |x]−B .
+                                                 J!             2B
+                                    J≥0
+
+Thus, the acceptance probability of a given iteration is A :=              a(x) q(dx). Then,
+                                                                      R
+
+                                        ∞
+                                        X
+                   P(xout ∈ dx) =             P(xout ∈ dx, Algorithm 1 succeeds on iteration i)
+                                        i=1
+                                         ∞
+                                        X                                  q(dx) a(x)
+                                    =         (1 − A)i−1 q(dx) a(x) =                 .
+                                        i=1
+                                                                               A
+
+For the second statement, let J1 , J2 , J3 , . . . be an i.i.d. sequence of Poisson(2B) random variables. The
+                                                                                    PI
+probability that the number N of draws from W exceeds m is P(N ≥ m) = P( i=1 Ji ≥ m), where I is the
+number of iterations of the algorithm. For any i0 , we take m = (2 + c) i0 B and bound
+                            I
+                           X                        i0
+                                                     X                   
+                          P   Ji ≥ m ≤ P(I > i0 ) + P    Ji ≥ (2 + c) i0 B .
+                              i=1                                    i=1
+
+Note that if any Ji = 0, then I ≤ i, so the first term is bounded by (1 − e−2B )i0 ≤ exp(−e−2B i0 ). The
+                                                                                                c2
+second term, using a concentration bound for the Poisson random variable, is bounded by exp(− c+2   i0 B).
+Setting i0 = e log(2/δ) and c = e
+              2B                  −2B
+                                       suffices to bound both terms by δ/2.
+                                                                                             PI
+Note that this also implies E[exp(N/(CBe2B ))] ≤ 2 for an absolute constant C > 0, where N = i=1 Ji is
+the total number of draws from W. So, the last statement follows immediately.
+
+
+C.2    Clipping error
+In order to control the error incurred by FORS, we often use the following argument.
+Lemma C.1. Let p(x) ∝ q(x) eEWx and pb(x) ∝ q(x) eEClipB (Wx ) . Then, for any ℓ > 1,
+
+                                    D̄ℓ (p ∥ pb) ≤ e2B Ex∼q [e2ℓ (|Wx |−B)+ − 1] .
+
+Proof. By Lemma B.14,
+
+                       D̄ℓ (p ∥ pb) ≤ Ex∼bp [e2ℓ E τB (Wx ) − 1] ≤ e2B Ex∼q [e2ℓ E τB (Wx ) − 1]
+
+where we recall τB (y) := (|y| − B)+ = |y − ClipB (y)| and we used db
+                                                                    p
+                                                                   dq ≤ e
+                                                                          2B
+                                                                             . The result follows from the
+convexity of w 7→ e .
+                   w
+
+
+
+
+D     Proofs for Section 3
+In the following, we prove a slightly stronger version of Theorem 3.3.
+
+
+                                                           21
+Theorem D.1. Suppose that Assumption 3.2 holds, and Algorithm 1 is instantiated as in Theorem 3.3. Let
+B = Θ(1), ℓ ≥ 2, δ ∈ (0, 12 ], and
+
+                                 1       2
+                                                                          s            2
+                                                                                                 
+                                 1+s
+                                     ≫ β s   ds (ℓ + log(1/δ)) +              (ℓ2
+                                                                                  + log   (1/δ))   .
+                             η                                           d1−s
+
+Then, the law νb of Algorithm 1 satisfies
+
+                                                                ν ∥ ν) ≤ δ .
+                                                           D̄ℓ (b
+
+Proof of Theorem D.1. We recall that q = N(b
+                                           x, ηI), where we denote x
+                                                                   b := x0 − η∇f (x+ ).
+By Theorem 3.1, the output of Algorithm 1 with the specified choices samples from νb, such that
+
+           log νb(x) − log q(x) = const + Ez∼P, r∼Unif([0,1]) ClipB (⟨γ̇z,r (x), ∇f (x+ ) − ∇f (γz,r (x))⟩) .
+
+In the following, we denote Ez,r [·] := Ez∼P, r∼Unif([0,1]) [·] and define
+
+                                           Wr,z,x := ⟨γ̇z,r (x), ∇f (x+ ) − ∇f (γz,r (x))⟩ .
+
+By Lemma C.1, for ℓ > 1,
+
+                                           ν ∥ ν) ≤ e2B Ex∼q Ez,r [e2ℓτB (Wr,z,x ) − 1] .
+                                      D̄ℓ (b                                                                    (23)
+
+In the following, we proceed to prove the following claims.
+
+                                                                               1−s
+Claim 1. It holds that for any fixed r ∈ [0, 1] and λ2 ≤ 12sβ
+                                                            d
+                                                              2 η 1+s ,
+                                                                               s
+
+
+                                      log Ex∼q, z∼P exp(λ|Wr,z,x |) ≤ 10ds η 1+s λ2 βs2 .
+
+Proof of Claim 1.       Recall that ar = sin(πr/2), br = cos(πr/2),
+
+                                    b + ar (x − x
+                         γz,r (x) = x           b) + br z ,             γ̇z,r (x) = a′r (x − x
+                                                                                             b) + b′r z .
+
+Hence, under x ∼ q = N(b
+                       x, ηI) and z ∼ P = N(0, ηI), [γz,r (x); γ̇z,r (x)] are jointly distributed as
+                                                                        
+                                                          x   ηI
+                              [γz,r (x); γ̇z,r (x)] ∼ N     ,                   .
+                                                          b
+                                                          0       (π/2)2 ηI
+                                     1−s
+Hence, as long as 3ηλ2 βs2 ≤ d4sηs ,
+
+       Ex∼q, z∼P exp(λ|Wr,z,x |) = EZ1 ,Z2 ∼N(0,ηI) exp(λ|⟨Z1 π/2, ∇f (bx + Z2 ) − ∇f (x+ )⟩|)
+                                                      3                                 
+                                 ≤ 2 EZ2 ∼N(0,ηI) exp ηλ2 ∥∇f (b  x + Z2 ) − ∇f (x+ )∥2
+                                                       2
+                                                      3                           
+                                 ≤ 2 EZ2 ∼N(0,ηI) exp ηλ2 βs2 ∥bx − x+ + Z2 ∥2s
+                                                       2
+                                 ≤ 2 exp 3ηλ2 βs2 ∥bx − x+ ∥2s EW ∼N(0,ηI) exp 3ηλ2 βs2 ∥W ∥2s
+                                                                                               
+
+                                 ≤ 2 exp 3ηλ2 βs2 ∥bx − x+ ∥2s + 6ds η 1+s λ2 βs2 ≤ 2 exp 10ds η 1+s λ2 βs2 ,
+                                                                                                          
+
+
+where the second line uses Lemma B.5, and the last line uses Lemma B.6. This completes the proof of Claim
+1.
+Finally, we use Claim 1 to prove the following claim, from which Theorem D.1 follows immediately.
+
+
+
+
+                                                                  22
+Claim 2. Suppose that
+
+                                             1         2
+                                                         
+                                                              −1 s    sℓ2 
+                                                 ≥ 64β s   ℓB   d  +        .
+                                           η 1+s                     d1−s
+
+Then for any r ∈ [0, 1], it holds that
+                                                                 n            B2          Bd(1−s)/2 o
+                    Ex∼q, z∼P [e2ℓτB (Wr,z,x ) − 1] ≤ 2 exp − min                       , √              .
+                                                                          40βs2 ds η 1+s 8 sβs η (1+s)/2
+
+                                                                                              (1−s)/2
+Proof of Claim 2. Using Claim 1, for any fixed r ∈ [0, 1] and 2ℓ ≤ λ ≤ 4√sβ
+                                                                         d
+                                                                           sη
+                                                                              (1+s)/2 , we can upper bound
+
+
+
+            Ex∼q, z∼P [e2ℓτB (Wr,z,x ) − 1] ≤ Ex∼q, z∼P [eλτB (Wr,z,x ) − 1] ≤ e−λB Ex∼q, z∼P [eλ|Wr,z,x | ]
+                                            ≤ 2 exp 10ds η 1+s λ2 βs2 − Bλ .
+                                                                           
+
+
+Therefore, the desired upper bound follows from setting
+                                           n   d(1−s)/2             B       o
+                                    λ = min √        (1+s)/2
+                                                             ,    2  s  1+s
+                                                                              ≥ 2ℓ .
+                                             4 sβs η           20βs d η
+
+Combining Claim 2 above with Eq. (23), we can deduce the desired upper bound.
+
+
+
+E     Structural properties of the diffusion process
+In this section, we establish some crucial properties of DDPM. In the following, we consider the forward SDE
+dYt = dBt with Y0 ∼ p, and denote qt := p ∗ N(0, tI) to be the marginal density of Yt . Then, ∇ log qt (x) =
+E[Y0 |Yt =x]−x
+       t       , and we denote mt (x) := E[Y0 | Yt = x], covt (x) = E[(Y0 − mt (x)) (Y0 − mt (x))⊤ | Yt = x] be
+the posterior mean and covariance function. We know ∇x mt (x) = 1t covt (x).
+We establish two main types of results. The first type of result concerns the coverage of the DDPM kernel
+w.r.t. the reverse SDE and vice versa. Namely, we are interested in understanding the distribution qτ,η (· | y)
+                                                                                                 2
+of Yτ −η | Yτ = y and the distribution q τ,η (· | y) = N(y + η∇ log qτ (y), ηI), where η = η − ητ .
+For distributions P, Q, we define the following divergence for C ≥ 1:
+                                                       dP                      dP     
+                                   EC (P ∥ Q) := EQ          −C           ≤P           ≥C .
+                                                       dQ             +           dQ
+
+Note that EC (· ∥ ·) is a f -divergence with f (x) = (x − C)+ . The reason for introducing EC (· ∥ ·) is the following
+lemma.
+Lemma E.1. Suppose that P, Q are distribution over X , and C ≥ 1. For any function F : X → [0, 1], it
+holds that EP [F ] ≤ C EQ [F ] + EC (P ∥ Q).
+We establish the following coverage estimates.
+Proposition E.2. Suppose that η ≤ τ4 . Then
+
+                      E Ee (qτ,η (· | Yτ ) ∥ q τ,η (· | Yτ )) ≤ 2δ + 2 max E M ∥∇mt (Yt )∥2F − 1 + ,
+                                                                                                
+                                                                  t∈[τ −η,τ ]
+
+                2     2
+where M = 32η log
+               τ2
+                  (e/δ)
+                        . Further, for any L ≥ 1, t ∈ [τ − η, τ ], it holds that
+
+          P ∥mt (Yt ) − mτ (Yτ )∥2 ≥ 8L2 η log(e/δ) ≤ δ + 2 max EP L−2 ∥∇ms (Ys )∥2F − 1 + .
+                                                                                       
+                                                                           s∈[t,τ ]
+
+
+
+
+                                                             23
+Next, we prove the following proposition provides the reverse bound of Proposition E.2. The proof is inspired
+by Jiao et al. (2025). Note that
+                               1
+                 ∂t mt (x) =      E[(Y0 − mt (x)) ∥Y0 − x∥2 | Yt = x]
+                              2t2
+                               1
+                             = 2 E[(Y0 − mt (x)) ∥Y0 − mt (x)∥2 | Yt = x] + 2covt (x) (mt (x) − x) ,
+                                                                                                  
+                              2t
+and we define kt (x) := E[(Y0 − mt (x)) ∥Y0 − mt (x)∥2 | Yt = x].
+Proposition E.3. We denote qeτ,η to be the distribution of Y ′ ∼ q τ,η (· | Yτ ) under Yτ ∼ qτ . Suppose that
+τ ≥ 2η. Then
+
+          Ee (e
+              qτ,η ∥ qτ −η ) ≤ δ +        max E(M ∥kt (Yt )∥ − 1)+ + E(M ∥covt (Yt ) (mt (Yt ) − Yt )∥ − 1)+ ,
+                                        t∈[τ −η,τ ]
+
+                 √
+                16   log(1/δ)η 3/2
+where M =             (τ −η)3      .
+Bounding the terms that appear in these results requires estimates along the diffusion process, and our second
+main type of result is to prove such estimates which scale with the intrinsic dimension.
+Corollary E.4. There is an absolute constant C > 0 such that the following holds for any τ > 0.
+(1)
+                              h    tr(cov (Y )) i    h    ∥Y − m (Y )∥2 i
+                                          τ  τ                 0   τ  τ
+                             E exp                  ≤ E exp                   ≤ edimτ (p) .
+                                         Cτ                       Cτ
+
+(2)
+                                        h     1                          i
+                                       E exp     ∥Yτ − mτ (Yτ )∥covτ (Yτ ) ≤ edimτ (p) .
+                                              Cτ
+
+(3) For any 0 < s ≤ τ ,
+                                         h     1                       i
+                                        E exp     ∥ms (Ys ) − mτ (Yτ )∥2 ≤ edimτ (p) .
+                                               Cτ
+
+The following two subsections are devoted to proving these results (among others). The remainder of the
+section focuses on applications of these results.
+
+E.1     Coverage of the DDPM distribution
+Combining Proposition E.2 with the fact that the sub-exponential norm of ∥∇mt (Yt )∥F ≤ tr(∇mt (Yt )) is
+bounded by O(dimτ (p)) for any t ∈ [τ − η, τ ], we have the following proposition.
+Corollary E.5. Suppose that LF ≥ 1. Then as long as
+                                                      τ
+                                                        ≫ LF log(1/δ) + log2 (1/δ),
+                                                      η
+it holds that
+
+                     E Ee (qτ,η (· | Yτ ) ∥ q τ,η (· | Yτ )) ≲ dimτ (p)2 (δ +     max P(∥∇mt (Yt )∥F ≥ LF )),
+                                                                                t∈[τ −η,τ ]
+
+
+and for any t ∈ [τ − η, τ ],
+
+          P ∥mt (Yt ) − mτ (Yτ )∥2 ≥ 8L2 η log(e/δ) ≲ dimτ (p)2 (δ +
+                                                   
+                                                                                          max P(∥∇mt (Yt )∥F ≥ LF )).
+                                                                                       t∈[τ −η,τ ]
+
+
+
+                                                                   24
+Corollary E.6. For any parameter Lop ≥ 1 and δ ∈ (0, 1), as long as
+                               τ
+                                 ≫ min{L2/3
+                                        op d
+                                            1/3
+                                                , L1/3
+                                                   op dimτ (p)
+                                                              2/3
+                                                                  } log1/3 (1/δ) + log2 (1/δ),                                      (24)
+                               η
+it holds that
+
+                              qτ,η ∥ qτ −η ) ≲ dimτ (p)2 (δ +
+                          Ee (e                                        max P(∥∇mt (Yt )∥op ≥ Lop )).
+                                                                     t∈[τ −η,τ ]
+
+
+Proof of Proposition E.2. We consider the backward SDE. Starting from a point Yτ ∼ qτ , consider the
+following SDE (with Y 0 = Yτ ):
+
+                                      dY s = ∇ log qτ −s (Y s ) ds + dβs ,                 s ∈ [0, η] .                             (25)
+                                                                                                          Rt
+Let P be the law of the above SDE. We consider µs := τ −s    1
+                                                                (mτ −s (Y s ) − mτ (Y 0 )) and βt′ := βt + 0 µs ds.
+Then, by Girsanov’s theorem,8 (βt′ )t∈[0,η] is a Brownian motion under Q, where
+
+                                  dP           Z η          1 η
+                                                               Z            
+                                       = exp        µt dβt +       ∥µt ∥2 dt .
+                                  dQ              0          2 0
+                                         Rη            2   η
+Note that under P , we have EP exp λ 0 µt dβt − λ2 0 ∥µt ∥2 dt ≤ 1 for any λ ∈ R, and hence we can set
+                                                         R          
+
+λ = log(1/δ)
+        2    to prove
+                              dP              dP           Z η                     1      
+             Ee (P ∥ Q) = EQ      −e      ≤P         ≥e ≤P          ∥µt ∥2 dt ≥                    +δ.
+                               dQ      +         dQ              0              1 + 2 log(1/δ)
+
+Note that Zt := mτ −t (Y t ) − mτ (Y 0 ) is a martingale, and hence dZt = ∇mτ −t (Y t ) dβt , i.e., Zt =
+Rt
+ 0
+   ∇mτ −s (Y s ) dβs . Applying Lemma B.9 to (Zt )t∈[0,η] gives that for any R > 0,
+                                                                 Z η                         
+                  P Et∼Unif([0,η]) ∥Zt ∥2 ≤ 4R log(e/δ) ≤ δ + 2P      ∥∇mτ −s (Y s )∥2F ds ≥ R .
+                                                       
+                                                                                       0
+                           2
+                    −η)
+Choosing R = 16η(τlog 2 (e/δ) and combining the inequalities above gives
+
+                                                            Z η
+                                                      1             2               1      
+                               Ee (P ∥ Q) ≤ δ + P               ∥Zt ∥  dt ≥
+                                                   (τ − η)2 0                1 + 2 log(1/δ)
+                                                    Z η                           
+                                          ≤ 2δ + 2P      ∥∇mτ −s (Y s )∥2F ds ≥ R
+                                                       0
+                                                           Z η                         
+                                                         −1
+                                          ≤ 2δ + 2 EP R         ∥∇mτ −s (Y s )∥2F ds − 1
+                                                             0                            +
+                                                                 −1                2
+                                                                                        
+                                          ≤ 2δ + 2 max EP R η ∥∇mt (Yt )∥F − 1 +
+                                                     t∈[τ −η,τ ]
+
+                                                                              d
+where the last line uses convexity of w 7→ (w − 1)+ and Y t = Yτ −t .
+Finally, we note that under P , marginally Y η | Yτ ∼ qτ,η (· | Yτ ); Under Q, marginally Y η | Yτ ∼
+N(Yτ + η∇ log qτ (Yτ ), ηI). This completes the proof of the first inequality.
+Similarly, our argument also implies that for any R′ > 0,
+                                                     Z t                           
+                   P ∥Zt ∥2 ≥ 4R′ log(e/δ) ≤ δ + 2P       ∥∇mτ −s (Y s )∥2F ds ≥ R′
+                                          
+                                                               0
+                                                     ≤ δ + 2 max EP (2t/R′ ) ∥∇ms (Ys )∥2F − 1 + .
+                                                                                              
+                                                                 s∈[t,τ ]
+
+   8 Formally, we need to check Novikov’s condition that E
+                                                                     Rη      2
+                                                                                   
+                                                             P exp    0 ∥µt ∥ dt       < +∞ holds. This is guaranteed by (31) (Lemma E.9)
+as long as τ ≥ 4η.
+
+
+                                                                     25
+Proof of Proposition E.3. We consider the backward ODE. Starting from a point Yτ ∼ qτ , consider the
+following ODE with Y 0 = Yτ :
+                                               d       1
+                                                  Y s = ∇ log qτ −s (Y s ).                                                  (26)
+                                               ds      2
+                                                                                                 2
+Under Yτ ∼ qτ , marginally Y s ∼ qτ −s . In particular, we consider r = 2η − ητ . Because Yτ −η | Yτ −r ∼
+                        d
+N(Yτ −r , ηI) and Yτ −r = Y r , it holds that
+                                                                                  
+                                    qτ −η = EYτ −r N(Yτ −r , ηI) = EY r N Y r , ηI .
+
+On the other hand, by definition, qeτ,η = EYτ N(Yτ + η∇ log qτ (Yτ ), ηI). Therefore, we can bound
+                                                                                             
+                   qτ,η ∥ qτ −η ) ≤ EY 0 =Yτ ∼qτ Ee N Y 0 + η∇ log qτ (Y 0 ), ηI ∥ N Y r , ηI
+               Ee (e
+                                  ≤ δ + PY 0 =Yτ ∼qτ 8 log(1/δ)∥Y r − Y 0 − η∇ log qτ (Y 0 )∥2 ≥ η
+                                                                                                   
+
+
+where the first inequality uses the joint convexity of Ee (· ∥ ·) and the second inequality uses Lemma B.8.
+Note that we can rewrite
+                                         d Ys            1
+                                           √      =             mτ −s (Y s ),
+                                         ds τ − s   2(τ − s)3/2
+
+and hence
+                                                        Z r
+                                       Yr    Y0                      1
+                                   √        =√ +                            mτ −s (Y s )ds.
+                                       τ −r   τ             0   2(τ − s)3/2
+
+Then, it holds that
+
+                                                τ −η r
+                                                     Z
+                                                             1
+                 Y r − Y 0 − η∇ log qτ (Y 0 ) =   √              (mτ −s (Y s ) − mτ (Y 0 ))ds
+                                                2 τ 0 (τ − s)3/2
+                                                τ −η
+                                                     Z
+                                                                  1
+                                              = √                          ∂s (mτ −s (Y s ))dsds′
+                                                2 τ 0≤s≤s′ ≤r (τ − s′ )3/2
+                                                τ −η r
+                                                     Z                     
+                                                            1          1
+                                              = √        √      −√            ∂s (mτ −s (Y s ))ds.
+                                                   τ 0     τ −r       τ −s
+
+Therefore,
+                                                                         Z r
+                                                                    r
+                            ∥Y r − Y 0 − η∇ log qτ (Y 0 )∥ ≤                   ∥∂s (mτ −s (Y s ))∥ds.
+                                                                  τ −η    0
+
+A direct calculation yields
+
+                                                                                   dY s
+                       ∂t (mt (Y τ −t )) = (∂t mt )(Y τ −t ) − ∇mt (Y τ −t ) ·
+                                                                                    ds s=τ −t
+                                             1                                                      
+                                        =     2
+                                                kt (Y τ −t ) + covt (Y τ −t )(mt (Y τ −t ) − Y τ −t ) .
+                                            2t
+Therefore,
+                                                      Z r
+                                             r
+      ∥Y r − Y 0 − η∇ log qτ (Y 0 )∥ ≤                      (∥kt (Y τ −t )∥ + ∥covt (Y τ −t )(mt (Y τ −t ) − Y τ −t )∥)dt.
+                                         2(τ − η)3      0
+
+
+
+
+                                                                26
+Then, by combining the inequalities above and applying Markov’s inequality, we can bound
+                                             p                                                        
+     Ee (e
+         qτ,η ∥ qτ −η ) ≤ δ + PY 0 =Yτ ∼qτ      8 log(1/δ)/η∥Y r − Y 0 − η∇ log qτ (Y 0 )∥ ≥ 1
+                                                   Z r                                                                    
+                     p                        r
+  ≤ δ + PY 0 ∼qτ        8 log(1/δ)/η ·                  (∥k t (Y τ −t )∥ + ∥cov t (Y τ −t )(mt (Y τ −t ) − Y τ −t )∥)dt ≥ 1
+                                          2(τ − η)3 0
+                    Z r                                         Z r                                                   
+  ≤ δ + EY 0 ∼qτ C          ∥kt (Y τ −t )∥dt − 1    + EY 0 ∼qτ C          ∥covt (Y τ −t )(mt (Y τ −t ) − Y τ −t )∥dt − 1 .
+                          0                        +                   0                                                 +
+
+where we denote C =                                    3. The proof is then completed by the convexity of w 7→
+                              p                     r
+                                  8 log(1/δ)/η · (τ −η)
+(w − 1)+ .
+
+
+Proof of Corollary E.6. We first note that by Corollary E.4, the sub-exponential norm of ∥mt (Y ) −
+Yt ∥covt (Yt ) and ∥covt (Yt )∥op are bounded by O(d⋆ t). Hence, by Lemma B.7, we can choose K1 = C1 (τ d⋆ log(1/δ))3/2
+to upper bound
+
+              E(M ∥covt (Yt )(mt (Yt ) − Yt )∥ − 1)+ ≤ K1 M (δ + P(M ∥covt (Yt )(mt (Yt ) − Yt )∥ ≥ 1)).
+
+Then, using Corollary E.4 again, we also have
+                                                       q                              
+                   P ∥covt (Yt )(mt (Yt ) − Yt )∥ ≥ c1 t ∥covt (Yt )∥op (d⋆ + log(1/δ)) ≤ δ.
+
+This immediately implies that
+
+                                                                                                c2 τ 4
+                                                                                                                
+         P(M ∥covt (Yt )(mt (Yt ) − Yt )∥ ≥ 1) ≤ δ + P t−1 ∥covt (Yt )∥op ≥                                       .
+                                                                                   η 3 (d⋆ + log(1/δ))2 log(1/δ)
+
+Alternatively, by Lemma E.9, it holds that ∥mt (Y ) − Yt ∥2 ≤ O(t(d + log(1/δ))) with probability at least
+1 − δ. Therefore, it holds that
+                                                                         s                             !
+                                                                                        τ3
+                                                    −1
+     P(M ∥covt (Yt )(mt (Yt ) − Yt )∥ ≥ 1) ≤ δ + P t ∥covt (Yt )∥op ≥ c3                                . (27)
+                                                                           η 3 (d + log(1/δ)) log(1/δ)
+
+Therefore, for any parameter Lop ≥ 1, as long as
+                                   τ            1/3 2/3 1/3
+                                     ≫ min{L2/3
+                                            op d   , d⋆ Lop } log1/3 (1/δ) + log(1/δ),                                       (28)
+                                   η
+
+it holds that for any t ∈ [τ − r, τ ],
+                                                             3/2
+                   E(M ∥covt (Yt )(mt (Yt ) − Yt )∥ − 1)+ ≲ d⋆ (δ + P t−1 ∥covt (Yt )∥op ≥ Lop ).
+                                                                                              
+
+
+Next, it remains to bound kt (x). We invoke the following lemma.
+Lemma E.7. It holds that
+
+                                   ∥kt (x)∥2 ≤ ∥covt (x)∥op Var[∥Y0 − mt (x)∥2 | Yt = x].
+
+Alternatively, it holds that
+                                                              q
+                    ∥kt (x)∥ ≤ 2∥covt (x)(mt (x) − x)∥ +          ∥covt (x)∥op Var[∥Yt − Y0 ∥2 | Yt = x].
+
+
+In the following, we define Qt (x) := Var[∥Y0 − mt (x)∥2 | Yt = x].
+                                                                  Note that Qt (Yt ) ≤ E[∥Y0 − mt (Yt )∥ | Yt ],
+                                                                                                         4
+
+and hence by Corollary E.4, we can bound E exp c4 Qt (Yt )/t ≤ ed⋆ for a sufficiently small constant c4 > 0.
+                                                      p
+
+
+
+                                                              27
+Therefore, the sub-exponential norm of Qt (Yt ) is bounded by O(td⋆ ), and hence by Lemma B.7, we can
+                                        p
+
+choose K2 = C2 (τ d⋆ log(1/δ))3/2 to upper bound
+
+                           E(M ∥kt (Yt )∥ − 1)+ ≤ K2 M (δ + P(M ∥kt (Yt )∥ ≥ 1)).
+
+Furthermore, we know that P( Qt (Yt ) ≥ c5 t(d⋆ + log(1/δ))) ≤ δ, and hence
+                              p
+
+                                                                           c2 τ 4
+                                                                                         
+              P(M ∥kt (Yt )∥ ≥ 1) ≤ δ + P t−1 ∥covt (Yt )∥op ≥ 3                            .
+                                                              η (d⋆ + log(1/δ))2 log(1/δ)
+In addition, by Lemma B.5, it holds that
+                                                               
+                                           1
+                                   E exp      ∥Yt − Y0 ∥2 − td ≤ ed/4 .
+                                           4t
+                                         √
+For random variable A, it holds that exp( E A2 ) ≤ e2 E exp(|A|), and hence
+                                                                                            
+                       1p                                     1p
+               E exp       Var[∥Yt − Y0 ∥2 | Yt ] ≤ E exp          E[(∥Yt − Y0 ∥2 − td)2 | Yt ]
+                       4t                                    4t
+                                                                                   
+                                                                1
+                                                   ≤ e2 E exp      ∥Yt − Y0 ∥2 − td ≤ e2+d .
+                                                                4t
+
+Hence, using the second inequality of Lemma E.7 and Eq. (27), we can show that
+                                                                  s                             !
+                                                                                 τ 3
+              P(M ∥kt (Yt )∥ ≥ 1) ≤ δ + P t−1 ∥covt (Yt )∥op ≥ c6                                .
+                                                                    η 3 (d + log(1/δ)) log(1/δ)
+
+Therefore, under Eq. (28), for any t ∈ [τ − r, τ ],
+                                                  3/2
+                          E(M ∥kt (Yt )∥ − 1)+ ≲ d⋆ (δ + P t−1 ∥covt (Yt )∥op ≥ Lop ).
+                                                                                   
+
+
+
+
+Proof of Lemma E.7. Fix x ∈ Rd . We define the random variable
+
+                               ∆ := ∥Y0 − mt (x)∥2 − E[∥Y0 − mt (x)∥2 | Yt = x],
+
+and then kt (x) = E[(Y0 − mt (x))∆ | Yt = x]. For any vector v ∈ Rd , we can bound
+                                                                         2
+                           ⟨v, kt (x)⟩2 = (E[⟨v, Y0 − mt (x)⟩∆ | Yt = x])
+                                      ≤ E[⟨v, Y0 − mt (x)⟩2 | Yt = x] · E[∆2 | Yt = x]
+                                      ≤ ∥covt (x)∥op ∥v∥2 · E[∆2 | Yt = x].
+
+Noting that E[∆2 | Yt = x] = Var[∥Y0 − mt (x)∥2 | Yt = x] completes the proof of the first inequality.
+On the other hand, we can denote Zt = Yt − Y0 and write
+
+        kt (x) = E[(Y0 − mt (x))∥Y0 − mt (x)∥2 | Yt = x]
+              = E[(Y0 − mt (x))(∥Zt ∥2 + 2⟨Zt , mt (x) − Yt ⟩ + ∥mt (x) − Yt ∥2 ) | Yt = x]
+              = E[(Y0 − mt (x))∥Zt ∥2 | Yt = x] + 2 E[(Y0 − mt (x))⟨Zt , mt (x) − Yt ⟩ | Yt = x]
+              = E[(Y0 − mt (x))∥Zt ∥2 | Yt = x] + 2 E[(Y0 − mt (x))⟨mt (x) − Y0 , mt (x) − Yt ⟩ | Yt = x]
+              = E[(Y0 − mt (x))∥Zt ∥2 | Yt = x] − 2covt (x)(mt (x) − x).
+
+Repeating our argument above gives the second inequality.
+
+
+
+                                                       28
+E.2     Upper bounds with low intrinsic dimension
+The following proposition generalizes the argument of Huang et al. (2026) that bounds the posterior covariance
+matrix in terms of the intrinsic dimension.
+Proposition E.8. Recall that (Y0 , Yτ ) is jointly distributed as Y0 ∼ p, Yτ ∼ N(Y0 , τ I). It holds that
+
+                                           ∥Y0 − mτ (Yτ )∥2
+                                                           
+                               E exp                            ≤ 4edimτ (p) .
+                                                 160τ
+
+Proof. We write Q(· | x) be the conditional distribution of Y0 | Yτ = x, i.e.,
+                                                2
+                                                                          2
+                                                                                           
+                              exp − ∥x̄+V2τ−Y0 ∥              exp − ∥x̄−Y0 ∥ +2⟨V,x̄−Y
+                                                                               2τ
+                                                                                        0⟩
+
+            Q(x0 | x) =         h                   i =       h                             i .
+                                        ∥x̄+V −Y0 ∥2                    ∥x̄−Y0 ∥2 +2⟨V,x̄−Y0 ⟩
+                          EY0 ∼p exp −       2τ           EY0 ∼p exp −            2τ
+
+Our goal is to upper bound the moment
+
+                                                              ∥Y0 − mτ (x)∥2
+                                                                            
+                                    Mc (x) := EY0 ∼Q(·|x) exp                  ,
+                                                                    cτ
+
+where mτ (x) := EY0 ∼Q(·|x) [Y0 ] is the conditional mean. By triangle inequality, we know that for any x̄ and
+                                                                                                              2
+                                         ∥Y0 − x̄∥2 + ∥mτ (x) − x̄∥2                               ∥Y0 − x̄∥2
+                                                                                              
+          M8 (x) ≤ EY0 ∼Q(·|x) exp                                           ≤    EY0 ∼Q(·|x) exp                 .   (29)
+                                                     4τ                                               4τ
+
+Fix a r-covering of X := supp(p):
+                                                            N
+                                                            [
+                                                      X ⊆         Bi ,
+                                                            i=1
+
+where N = N (p, r) and B1 , . . . , BN are balls of radius r and centers z1 , . . . , zN .
+Fix any x̄ and an index j = j(x̄) such that x̄ ∈ Bj .
+For any i ∈ [N ], we consider
+
+                                                              ∥x̄ − Y0 ∥2
+                                                                                         
+                                                                            ⟨V, zi − Y0 ⟩
+                          gi (V ) := EY0 ∼p I{Y0 ∈ Bi } exp −             +                .
+                                                                  4τ              τ
+Note that
+                                                   ∥x̄ − Y0 ∥2   ∥zi − Y0 ∥2
+                                                                            
+            E[gi (V )] = EY0 ∼p I{Y0 ∈ Bi } exp −              +
+                                                       4τ            2τ
+                                                                            2
+                                                                             2r − (∥zi − x̄∥ − r)2+
+                                                 2              2
+                                                                                                   
+                                                 2r − ∥x̄ − Y0 ∥
+                       ≤ EY0 ∼p I{Y0 ∈ Bi } exp                      ≤ exp                            .
+                                                        4τ                            4τ
+
+In addition, we define (recall j = j(x̄) is an index such that x̄ ∈ Bj )
+                                                                            
+                                                        ⟨V, x̄ − Y0 ⟩
+                                u(V ) := EY0 ∼p exp −                   Y0 ∈ Bj .
+                                                              τ
+Note that
+                   ∥x̄ − Y0 ∥2 + 2⟨V, x̄ − Y0 ⟩                               ∥x̄ − Y0 ∥2 + 2⟨V, x̄ − Y0 ⟩
+                                                                                                      
+      EY0 ∼p exp −                                 ≥ EY0 ∼p I{Y0 ∈ Bj } exp −
+                               2τ                                                         2τ
+                                                                         2
+                                                      ≥ p(Bj )e−2r /τ u(V ),
+
+
+                                                            29
+and we also have
+                                                                                 
+                                  −1                        ⟨V, x̄ − Y0 ⟩
+                         EV [u(V )     ] ≤ EV EY0 ∼p exp                    Y0 ∈ Bj
+                                                                  τ
+                                                        ∥x̄ − Y0 ∥2
+                                                                                   2
+                                                                                       2r
+                                         = EY0 ∼p exp                 Y0 ∈ Bj ≤ exp        .
+                                                            2τ                          τ
+
+By definition and (29), for any V , we can decompose
+                                                               2
+                                                           e2r /τ
+                                                                                                  
+                                   p                                  X              ⟨V, x̄ − zi ⟩
+                    M16 (x̄ + V ) ≤ M8 (x̄ + V ) ≤                      gi (V ) exp                  .
+                                                         p(Bj ) u(V )                      τ
+                                                                      i∈I
+
+Therefore, by union bound, we know that PV (V1 ∩ V2 ) ≥ 1 − δ, where
+                  n              2     3N o       \ n                  2r2 − (∥z − x̄∥ − r)2  3N o
+                                                                                 i          +
+            V1 := u(V )−1 ≤ e2r /τ ·          ∩         gi (V ) ≤ exp                          ·     ,
+                                         δ                                        4τ             δ
+                                                 i∈[N ]
+                   \ n                           p                 o
+            V2 :=      ⟨V, x̄ − zi ⟩ ≤ ∥x̄ − zi ∥ 2τ log(3N/δ) .
+                    i∈[N ]
+
+Note that under V ∈ V1 ∩ V2 , we can upper bound
+                               1                    5r2           (∥zi − x̄∥ − r)2+             p
+   log M16 (x̄ + V ) − log          ≤ 2 log(3N/δ) +       + max −                   + ∥x̄ − zi ∥ 2 log(3N/δ)/τ
+                             p(Bj )                  τ       i           4τ
+                                                       2
+                                                    5r       p
+                                    ≤ 2 log(3N/δ) +       + r 2 log(3N/δ)/τ + 2 log(3N/δ)
+                                                     τ
+                                                    6r2
+                                    ≤ 5 log(3N/δ) +      .
+                                                     τ
+Therefore, we denote w = 10
+                          1
+                            , and we know that
+                                                            
+                                            1 p       r 2 /τ
+                     PV M16 (x̄ + V )w ≥         3N/δe         ≤ δ,                    ∀δ ∈ (0, 1).
+                                         p(Bj )w
+Integration gives
+                                                                 2 √       2
+                                        EV M16 (x̄ + V )w ≤           3N er /τ .
+                                                              p(Bj )w
+                                                                                                                  √
+Finally, we can take expectation over x̄ ∼ p, and using the fact that E[p(Bj(x̄) )w ] ≤                   1−w
+                                                                                                                      N gives
+                                                                                               P
+                                                                                                  i p(Bi )    ≤
+                                                                                2
+                                       Ex̄∼p,V ∼N(0,τ I) M16 (x̄ + V )w ≤ 4N er /τ .                                     (30)
+This gives the desired upper bound by taking infimum over r > 0 (and combining Lemma E.9 when
+dimτ (p) = d).
+
+
+Proof of Corollary E.4. The first inequality follows from Proposition E.8. In addition, with the first
+inequality, we know ms (Ys ) = E[Y0 | Ys ] = E[Y0 | Ys , Yt ], and hence
+             1                                  1                                        1               
+     E exp       ∥ms (Ys ) − mτ (Yτ )∥2 ≤ E exp          E[∥Yτ − Y0 ∥2 | Ys , Yτ ] ≤ E exp        ∥Yτ − Y0 ∥2
+             Cτ                                    Cτ                                         Cτ
+                                                                                    ≤ edimτ (p) .
+This gives the third inequality. In the following, we prove the second inequality. By our proof of Proposition E.8,
+we can show the following fact: There is a constant C0 > 0 such that
+                                                                               
+                                                                 |⟨Y0 − x̄, V ⟩|
+                         Ex̄∼p,V ∼N(0,τ I) EY0 ∼Q(·|x̄+V ) exp                      ≤ edimτ (p)
+                                                                      C0 τ
+
+
+                                                            30
+                                                    √                                        √
+Note that for random variable
+                           p A, it holds that E A ≤ 2 + log E exp(|A|), i.e., exp( E A ) ≤ e E exp(|A|).
+                                                           2                                   2 2
+
+Further, ∥V ∥covτ (x̄+V ) = EY0 ∼Q(·|x̄+V ) |⟨Y0 − x̄, V ⟩| . Therefore, it holds that
+                                                           2
+
+                                                                        
+                                                     1
+                            Ex̄∼p,V ∼N(0,τ I) exp        ∥V ∥covτ (x̄+V )    ≤ edimτ (p)+2 .
+                                                    C0 τ
+Consider x = x̄ + V . Under x̄ ∼ p, V ∼ N(0, τ I), it holds that E[V | x] = x − E[x̄ | x] = x − mτ (x). By
+convexity, we can then conclude that
+                                                                                            
+                       1                                                       1
+  Ex∼p∗N(0,τ I) exp        ∥x − mτ (x)∥cov(x̄+V )    ≤ Ex̄∼p,V ∼N(0,τ I) exp       ∥V ∥cov(x̄+V )    ≤ edimτ (p)+2 .
+                      C0 τ                                                    C0 τ
+This is the desired upper bound.
+
+
+Lemma E.9. The following holds for any t > 0.
+(1) It holds that
+                                                                             
+                                                        1
+                                        E exp              ∥Y0 − mt (Yt )∥2       ≤ ed .
+                                                       10t
+
+(2) It holds that
+                                                                   
+                                                1
+                                         E exp     ∥Yt − mt (Yt )∥ ≤ ed .
+                                                                  2
+                                                3t
+
+(3) It holds that
+                                                                 
+                                                 1
+                                          E exp     tr(covt (Yt )) ≤ ed .
+                                                 3t
+
+(4) For any 0 ≤ s ≤ t, it holds that
+                                                                                 
+                                                   1
+                                       E exp          ∥ms (Ys ) − mt (Yt )∥2          ≤ ed .
+                                                   3t
+
+Proof. By definition, we know Yt − mt (Yt ) = E[Yt − Y0 | Yt ], and hence for any λ < 2t
+                                                                                      1
+                                                                                         ,
+
+      E exp λ∥Yt − mt (Yt )∥2 ≤ E exp λ E[∥Yt − Y0 ∥2 | Yt ] ≤ E exp λ∥Yt − Y0 ∥2 = (1 − 2λt)−d/2 ,
+                                                                                  
+
+where we use Yt − Y0 ∼ N(0, tI). Choosing λ = 3t   1
+                                                     completes the proof of (2) and (3), because tr(covt (Yt )) =
+E[∥Y0 − mt (Yt )∥ | Yt ] ≤ E[∥Yt − Y0 ∥ | Yt ]. In addition, we know ms (Ys ) = E[Y0 | Ys ] = E[Y0 | Ys , Yt ], and
+                 2                     2
+
+hence
+
+   E exp λ∥ms (Ys ) − mt (Yt )∥2 ≤ E exp λ E[∥Yt − Y0 ∥2 | Ys , Yt ] ≤ E exp λ∥Yt − Y0 ∥2 = (1 − 2λt)−d/2 .
+                                                                                         
+
+                                                                                                                (31)
+
+This gives (4).
+Further, using ∥Y0 − mt (Yt )∥ ≤ ∥Y0 − Yt ∥ + ∥Yt − mt (Yt )∥, we know that for any λ < 2t
+                                                                                        1
+                                                                                           ,
+                                                                          
+             λ                              λ                λ
+     E exp     ∥Y0 − mt (Yt )∥2 ≤ E exp       ∥Y0 − Yt ∥2 + ∥Yt − mt (Yt )∥2
+             4                              2                2
+                                   p
+                                 ≤ E exp(λ∥Yt − mt (Yt )∥2 ) E exp(λ∥Yt − mt (Yt )∥2 ) ≤ (1 − 2λt)−d/2 .
+
+This gives (1) by choosing λ = 5t
+                               2
+                                  .
+
+
+
+                                                               31
+E.3     Proof of Proposition 4.7
+By Corollary E.4, it holds that PYτ ∼qτ (tr(covt (Yt )) ≥ C(d⋆ + log(1/δ))) ≤ 2dδ5 for any δ ∈ (0, 1). Then, using
+                                                                                 ⋆
+∥covt (Yt )∥2F ≤ ∥covt (Yt )∥op · tr(covt (Yt )), we can upper bound
+
+      PYτ ∼qτ (t−2 ∥covt (Yt )∥2F ≥ C(d⋆ + log(1/δ))Lop,δ/2 ) ≤ PYτ ∼qτ (t−1 ∥covt (Yt )∥op ≥ Lop,δ/2 )
+                                                                      + PYτ ∼qτ (tr(covt (Yt )) ≥ C(d⋆ + log(1/δ)))
+                                                                      δ
+                                                                    ≤ 5.
+                                                                     d⋆
+
+
+
+E.4     Proof of Proposition 4.10
+Fix any k ∈ [K]. In Corollary E.6, we choose η = ηk , τ = σk+1  2
+                                                                   , and hence τ − η = σk2 , qτ −η = pk and
+qeτ,η = pek . Then, suppose that Assumption 4.5 holds with Lop,δ ≤ Lop · polylog(M/δ). As long as
+
+                         σk2                       2/3     1/3
+                             ≫ min{L2/3
+                                    op d
+                                        1/3
+                                            , L1/3
+                                               op d⋆ } log     (M d⋆ /δ) + log2 (M d⋆ /δ),
+                         ηk
+by Corollary E.6, it holds that
+                                                                      δ
+                                                  Ee (e
+                                                      pk ∥ pk ) ≤          .
+                                                                    100d5⋆
+                                                                
+Then, Assumption 4.6 implies that PXk ∼pk ∥∇mσk2 (Xk )∥F > LF,δ/3 ≤ 3dδ5 , and hence
+                                                                                      ⋆
+
+                                                                                            δ
+        PXk′ ∼epk ∥∇mσk2 (Xk′ )∥F > LF,δ/3 ≤ ePXk ∼pk ∥∇mσk2 (Xk )∥F > LF,δ/3 + Ee (e
+                                                                                    pk ∥ pk ) ≤ 5 .                   (32)
+                                                                                               d⋆
+
+
+
+E.5     Why Lipschitz condition under the Frobenius norm?
+We now argue that the Frobenius-norm Lipschitz condition (Assumption 4.6) is not merely an artifact of our
+analysis, but rather an instance-specific complexity measure for any sampling scheme based on Gaussian
+approximation of (4). The argument proceeds through an exact characterization of the KL error of one-step
+Gaussian approximation.
+To make this precise, consider the one-step KL divergence from the true backward transition ρk (· | Xk+1 ) to
+any Gaussian approximation:
+
+                          Uk (η, v) := EXk+1 ∼pk+1 DKL (ρk (· | Xk+1 ) ∥ N(v(Xk+1 ), ηI)) ,
+
+where η > 0 is the step size and v : Rd → Rd is an arbitrary mean function. Intuitively, Uk (η, v) measures
+the best possible performance of any one-step scheme of the form Xk ∼ N(v(Xk+1 ), ηI). More specifically, for
+rejection sampling with proposal N(v(Xk+1 ), ηI) (e.g., via FORS) to succeed, it is at least necessary that
+Uk (η, v) = O(1).
+The following theorem provides an exact characterization of minv Uk (η, v), revealing that the minimum
+one-step KL decomposes into a score estimation error and an irreducible discretization term governed by
+∇mτ (Yτ ). To state the result, we define
+                                2
+                             Z σk+1
+                                      (λ + τ )(τ − σk2 )
+               Lipk (λ) :=                               E∥∇mτ (Yτ ) − λ/(λ + τ )I∥2F dτ ,       ∀λ ≥ 0 ,
+                               2
+                              σk        τ 2 (λ + σk2 )
+
+and Lipk (∞) := limλ→∞ Lipk (λ).
+
+
+                                                            32
+Theorem E.10. For k ∈ [K], it holds that
+                                         1
+                         Uk (η, v) =       E∥v(Xk+1 ) − Xk+1 − ηs⋆k+1 (Xk+1 )∥2 + U k (η),                 (33)
+                                        2η
+
+where U k (η) ≥ 0 satisfies:
+(1) When η < η k , it holds that U k > Lipk (0). When η > ηk , it holds that U k > Lipk (∞).
+(2) When η ∈ [η k , ηk ], then there is λ ∈ [0, ∞] such that η1 = η1k + λ+σ
+                                                                          1
+                                                                            2 and U k (η) = Lipk (λ).
+                                                                            k
+
+We interpret this result and its implications below.
+
+Optimal mean function. The first term in the decomposition (33), 2η1
+                                                                     E∥v(Xk+1 )−Xk+1 −ηs⋆k+1 (Xk+1 )∥2 ,
+vanishes iff v(X) = X + ηs⋆k+1 (X). Given an estimated score function sk+1 ≈ s⋆k+1 , the optimal choice of
+mean function is therefore v(X) = X + ηsk+1 (X), which matches the DDPM proposal we consider.
+
+Discretization error. The second term U k (η) ≥ 0 cannot be eliminated by any choice of mean function
+v; it provides a lower bound on the one-step KL divergence that is intrinsic to the data distribution. By
+Theorem E.10 (2), it holds that
+                                      min Uk (η, v) = min Lipk (λ) ,
+                                              η,v              λ≥0
+
+where the minimum over η selects the optimal step size for a given λ. This identity shows that Lipk (λ) exactly
+characterizes the best possible one-step performance of any Gaussian transition scheme. Further, to sample
+from the backward kernel (4), we may expect that rejection sampling with proposal N(v(Xk+1 ), ηI) succeeds
+only when Uk (η, v) = O(1), i.e., Lipk (λ) = O(1) for the corresponding λ.
+In principle, we should choose λ⋆k that minimizes Lipk (·) and select ηk⋆ accordingly (by η1⋆ = η1k + λ⋆ +σ
+                                                                                                          1
+                                                                                                            2 ).
+                                                                                             k          k   k
+However, this requires prior knowledge of the data distribution, and in the absence of such knowledge, the
+natural choice is λ = 0, for which η1 = η1k + σ12 , i.e., η = η k . This choice is justified by Corollary E.4,
+                                                      k
+which implies Lipk (0) ≤ O(d⋆ ηk /σk2 ). Further, we can relate Lipk (0) to the non-uniform Lipschitz condition
+(Assumption 4.6) directly.
+
+E.6     Proof of Theorem E.10
+We work under the additional notation introduced in Appendix E. We write τ = σk+1
+                                                                              2
+                                                                                  , β = σk2 , so that
+τ − β = ηk . We also denote ηe = ηk .
+Recall that
+                                                                                       
+                                                    qβ (y)     1           1          2
+                               qτ,τ −β (y | Yτ ) =         ·          exp − ∥y − Yτ ∥
+                                                               η )d/2
+                                                   qτ (Yτ ) (2πe           2e
+                                                                            η
+
+is the conditional distribution of Yβ | Yτ . Then, we can express
+
+      U (v, η) = DKL (qτ,τ −β (y | Yτ ) ∥ N(v(Yτ ), ηI))
+                                                                                           
+                                                                 1         2  1           2   d
+               = EY ∼qτ,τ −β (·|Yτ ) log qβ (Y ) − log qτ (Yτ ) − ∥Y − Yτ ∥ + ∥Y − v(Yτ )∥ + log(η/e
+                                                                                                   η ).
+                                                                 2e
+                                                                  η          2η               2
+
+Taking expectation over Yτ ∼ qτ , we know
+
+             EYτ ∼qτ DKL (qτ,τ −β (y | Yτ ) ∥ N(v(Yτ ), ηI))
+                                                                                        
+                                                     1           2    1                2    d
+           = E(Yβ ,Yτ ) log qβ (Yβ ) − log qτ (Yτ ) − ∥Yβ − Yτ ∥ + ∥Yβ − v(Yτ )∥ + log(η/e        η)
+                                                     2e
+                                                      η              2η                     2
+                                  d     1                                                  d
+           = H(qτ ) − H(qβ ) − +           E ∥Yβ − E[Yβ | Yτ ]∥2 + ∥E[Yβ | Yτ ] − v(Yτ )∥2 + log(η/eη ),
+                                  2 2η                                                        2
+
+
+                                                          33
+where H(q) = − EY ∼q [log q(Y )] is the differential entropy of q.
+Note that E[Yβ | Yτ ] = Yτ + τηe (E[Y0 | Yτ ] − Yτ ) = Yτ + ηe∇ log qτ (Yτ ). Hence,
+
+                      E ∥Yβ − E[Yβ | Yτ ]∥2 = E ∥Yβ − Yτ ∥2 − E ∥Yτ − E[Yβ | Yτ ]∥2
+                                                                                
+
+                                                                      ηe2
+                                                                 η − 2 E∥Yτ − mτ (Yτ )∥2
+                                                              = de
+                                                                  τ 2
+                                                                        ηe   ηe2
+                                                              = d ηe −      + 2 E∥Y0 − mτ (Yτ )∥2 .
+                                                                          τ  τ
+
+It is also straightforward to verify that (see, e.g., (Polyanskiy and Wu, 2025, Theorem 3.14, I-MMSE))
+                                                                   d   1
+                                         ∂τ H(qτ ) =                 − 2 E∥Y0 − mτ (Yτ )∥2 .
+                                                                  2τ  2τ
+Therefore, in the following, we denote Mt := E∥Y0 − mt (Yt )∥2 , and then
+                                                                          1
+           2U (η) := 2 EYτ ∼qτ DKL (qτ,τ −β (y | Yτ ) ∥ N(v(Yτ ), ηI)) − E∥v(Yτ ) − Yτ − ηe∇ log qτ (Yτ )∥2
+                                                                          η
+                                Z τ
+                      ηe2
+                                                                     
+                                    Mt            ηeβ             ηeβ
+                   =      M τ −          dt + d        − 1 − log        .
+                     ητ 2        β t
+                                      2            ητ              ητ
+
+Note that from our proof of Proposition E.2, it holds that
+                                                                                      Z τ
+                               Mτ − Mt = E∥mt (Yt ) − mτ (Yτ )∥2 =                          E∥∇ms (Ys )∥2F ds.
+                                                                                       t
+                                                                                  2
+Therefore, ∂t Mt = t12 E∥covt (Yt )∥2F . We denote ct = (λ+t)
+                                                          t2  and bt = λ+t
+                                                                        λt
+                                                                           , and then
+
+                                    ct                     2λct        ct                        λ2 d
+                    ∂t (ct Mt ) =    2
+                                       E∥covt (Yt )∥2F −          Mt = 2 E∥covt (Yt ) − bt I∥2F − 2 .
+                                    t                    t(λ + t)      t                          t
+Integrating from t to τ gives
+                                                  Z τ
+                                                              cs                             λ2 d λ2 d
+                               cτ Mτ − ct Mt =                 2
+                                                                 E∥covs (Ys ) − bs I∥2F ds −     +     .
+                                                      t       s                               t    τ
+
+Integrating (λ+t)
+              cτ
+                  2 Mτ − t2 Mt from β to τ gives
+                         1
+
+                                                      Z τ
+                      ηe2 Mτ
+                                                                                                          
+                                   1    1                         Mt                   ηeλ         τ (λ + β)
+                                     +            −                  dt = Iλ + d             − log             ,
+                        τ2         ηe λ + β               β       t2               τ (λ + β)       (λ + τ )β
+
+where
+           Z τZ τ                                                         Z τ
+                         cs                                                       (λ + s)(s − τ + ηe)
+   Iλ :=                        E∥covs (Ys ) − bs I∥2F dsdt =                                         E∥s−1 (covs (Ys ) − bs I)∥2F ds.
+            β   t   s2 (λ + t)2                                               β       s2 (λ + β)
+
+In the following, we consider three cases.
+(1) Suppose that η1 > η1e + β1 . Then we can set λ = 0 to see 2U (η) > I0 .
+
+(2) Suppose that η1e < η1 ≤ η1e + β1 . Then there is λ ≥ 0 such that η1 = η1e + λ+β
+                                                                                 1
+                                                                                    , and our calculation above
+shows 2U (η) = Iλ .
+(3) Suppose that η1 ≤ η1e . In this case, we can let λ → ∞, and it is clear that
+                                                          Z τ
+                                                                   s − τ + ηe
+                                   lim Iλ = I∞ :=                             E∥s−1 covs (Ys ) − I∥2F ds.
+                                   λ→∞                        β       s2
+
+
+                                                                         34
+In this case, we have
+                                               ηe2 Mτ
+                                                                                
+                                                            1 1
+                                                              ηeβ  ηe           ηe
+                            2U (η) = I∞ +               +d   −    + − 1 − log .
+                                                 τ2         η ηe
+                                                               ητ  τ            η
+                                                                                        
+Note that Mτ = dτ − E∥mτ (Yτ ) − Yτ ∥2 ≤ dτ , and hence 2U (η) ≥ I∞ + d ηηe − 1 − log ηηe ≥ I∞ , with equality
+iff η = ηe.
+Combining all the cases completes the proof.
+                                                                   1
+Corollary E.11. Suppose that ∇ log pdata is L-Lipschitz and σ02 ≤ 2L . Then it holds that
+                                                                            η0
+            EX1 ∼p1 DKL (ρ1 (· | X1 ) ∥ N(X1 + η0 s1 (X1 ), η0 I)) ≤           E∥s1 (X1 ) − s⋆1 (X1 )∥2 + 2dL2 σ04 .
+                                                                            2
+
+Proof. Using the proof above, we know for η < τ , score function s,
+                   DKL (qτ,η (y | Yτ ) ∥ N(Yτ + ηs(Yτ ), ηI))
+                                                    1 τ t−τ +η
+                                                       Z
+                   η
+                  = E∥s(Yτ ) − ∇ log qτ (Yτ )∥2 +                E∥t−1 covt (Yt ) − I∥2F dt.
+                   2                                2 τ −η    t2
+Note that under our assumption, the conditional distribution Y0 | Yt is (t−1 − L)-strongly log-concave and
+(t−1 + L)-log-smooth, and hence
+                                               1                        1
+                                                    I ⪯ covt (Yt ) ⪯ −1   I,
+                                            t−1 + L                  t −L
+and hence 1+Lt
+           Lt
+               I ⪯ t−1 covt (Yt ) − I ⪯ 1−Lt
+                                           Lt
+                                                I. This immediately implies
+           Z τ                                             Z τ
+                  t−τ +η         −1                 2            t−τ +η     (Lt)2 d       (Lη)2 d
+                             E∥t    cov t (Yt ) − I∥F dt ≤              ·           dt ≤            .
+             τ −η    t2                                     τ −η   t2     (1 − Lt)2      (1 − Lτ )2
+Sending η → τ completes the proof.
+
+
+
+F     Proofs for Section 4
+F.1    Single-step analysis
+In the following, we analyze the k-th step of Algorithm 2 for a fixed k ∈ [K]. Without loss of generality, we
+assume αk = 1. Recall that in the k-th step, our goal is to sample from the tilt measure
+                                                             ∥x − x ∥2 
+                                                                     +
+                                   ρk (x | x+ ) ∝ pk (x) exp −            ,                              (34)
+                                                                  2η
+given estimated score function sk ≈ ∇ log pk and sk+1 ≈ ∇ log pk+1 .
+
+Notation. Recall that we define η1k = η1k + σ12 ,
+                                                         k
+
+
+                        Dk (x) = σk2 sk (x) + x ,D⋆k (x) = σ 2 s⋆k (x) + x = E[X̄ | Xk = x] ,
+where the expectation is taken over X̄ = ᾱk X0 , X0 ∼ pdata , X ∼ N X̄, σ 2 I . Similarly, we define
+                                                                               
+
+                         2
+             Dk+1 (x) = σk+1 sk+1 (x) + x ,    D⋆k+1 (x) = σk+12
+                                                                 s⋆k+1 (x) + x = E[X̄ | Xk+1 = x] ,
+where the expectation is taken over X̄ = ᾱk X0 , X0 ∼ pdata , X ∼ N X̄, σ 2 I , Xk+1 ∼ N(Xk , ηI).
+                                                                              
+
+Denote g(x+ ) := x+ + ηsk+1 (x+ ). In the following, we abbreviate
+                                E·|g(x+ ) [·] := Er∼Unif([0,1]), z∼N(0,ηI), xb∼N(g(x+ ), 1 ηI) [·] .
+                                                                                           2
+
+
+We will also frequently omit the subscript k and denote η = ηk , σ = σk , and η = η k .
+
+
+                                                                35
+Distributions. By Theorem 3.1, Algorithm 1 instantiated with the proposal distribution N(g(x+ ), ηI) and
+estimator W
+          cz,r,bx,x = ClipB (Wz,r,bx,x ),
+                                  Wz,r,bx,x := σ −2 ⟨γ̇z,r,bx (x), Dk (γz,r,bx (x)) − Dk+1 (x+ )⟩                             (35)
+samples from the distribution ρbk (· | x+ ), where
+                                                                                             ∥x − g(x+ )∥2
+                        log ρbk (x | x+ ) = constx+ + E·|g(x+ ) ClipB (Wz,r,bx,x ) −                       .                  (36)
+                                                                                                  2η
+For analysis, we introduce g⋆ (x+ ) := x+ + ηs⋆k+1 (x+ ) and
+                                   ⋆
+                                       x,x = σ
+                                  Wz,r,b       −2
+                                                  ⟨γ̇z,r,bx (x), D⋆k (γz,r,bx (x)) − D⋆k+1 (x+ )⟩,                            (37)
+and write ρ⋆k (· | x+ ) for the density corresponding to
+                                                                                          ∥x − g⋆ (x+ )∥2
+                       log ρ⋆k (x | x+ ) = constx+ + E·|g⋆ (x+ ) ClipB (Wz,r,b
+                                                                         ⋆
+                                                                             x,x ) −                      .                   (38)
+                                                                                                2η
+Using Eq. (9), we can also write
+                            ∥x − g⋆ (x+ )∥2                             ∥x∥2
+       log ρk (x | x+ ) +                   = constx+ + log pk (x) +            − ⟨D⋆k+1 (x+ ), x − x+ ⟩
+                                  2η                                     2σ 2
+                                            = const′x+ + E·|g⋆ (x+ ) σ −2 ⟨γ̇z,r,bx (x), D⋆k (γz,r,bx (x)) − D⋆k+1 (x+ )⟩ ,
+where we recall ∇ log pk = σ −2 (D⋆k (x) − x), and hence
+                                                                                      ∥x − g⋆ (x+ )∥2
+                                                                      ⋆
+                            log ρk (x | x+ ) = constx+ + E·|g⋆ (x+ ) Wz,r,b
+                                                                          x,x −                       .                       (39)
+                                                                                            2η
+
+The following property is crucial for our analysis.
+                                              d
+Lemma F.1.
+         1
+              For any given
+                         1
+                              vector g ∈ R and r ∈ [0, 1], for independent random vectors x ∼ N(g, ηI),
+b ∼ N g, 2 ηI , z ∼ N 0, 2 ηI , it holds that (γ̇z,r,bx (x), γz,r,bx (x)) are independent Gaussian vectors distributed
+x
+as
+                                       γz,r,bx (x) ∼ N(g, ηI),        γ̇z,r,bx (x) ∼ N(0, cηI),
+where 3(a′r )2 /2 + (b′r )2 /2 ≡ c = 27
+                                      8 2
+                                        π ≤ 3.
+We analyze the relationship between distributions ρk , ρbk and ρ⋆k in the following propositions.
+Proposition F.2. Suppose that B ≤ O(1). It holds that
+                Ex+ ∼pk+1 DKL (ρk (· | x+ ) ∥ ρbk (· | x+ ))
+                   ≲ Ex+ ∼pk+1 DKL (ρk (· | x+ ) ∥ ρ⋆k (· | x+ ))                                                             (40)
+                            2
+                      + ηk σk+1 /σk2 · Ex+ ∼pk+1 ∥s⋆k+1 (x+ ) − sk+1 (x+ )∥2 + ηk Ex∼p ∥s⋆k (x) − sk (x)∥2 .
+
+Proposition F.3. Suppose that B = Θ(1). For any δ ∈ (0, 1), as long as
+                                                   σk2
+                                                       ≫ d⋆ log(1/δ) + log2 (1/δ),                                            (41)
+                                                   ηk
+it holds that Ex+ ∼pk+1 Dχ2 (ρk (· | x+ ) ∥ ρ⋆k (· | x+ )) ≤ δ.
+Proposition F.4. Suppose that B = Θ(1). For any δ ∈ (0, 1), LF ≥ 1, as long as
+                                                  σk2
+                                                      ≫ LF log(1/δ) + log2 (1/δ),                                             (42)
+                                                  ηk
+it holds that
+             Ex+ ∼pk+1 DKL (ρk (· | x+ ) ∥ ρ⋆k (· | x+ ))
+                    "                                                                                                #
+                                                                                                                
+                ≲ d5⋆ δ +       max
+                                  2 ,σ 2
+                                              PYτ ∼qτ (∥∇mτ (Yτ )∥F ≥ LF ) + PXk′ ∼epk ∥∇mσk2 (Xk′ )∥F ≥ LF              .
+                             τ ∈[σk   k+1 ]
+
+
+
+
+                                                                 36
+F.2     Proof of Theorem 4.3 and Theorem 4.9
+The process XK → · · · → X1 generated by Algorithm 2 is a Markov chain such that XK ∼ pbK , and
+Xk | Xk+1 ∼ ρbt (· | Xk+1 ). The data-processing inequality and chain rule for the KL divergence yield
+                                                       K−1
+                                                       X
+               DKL (p1 ∥ pb1 ) ≤ DKL (pK ∥ pbK ) +            EXk+1 ∼pk+1 DKL (ρk (· | Xk+1 ) ∥ ρbk (· | Xk+1 )) .
+                                                        k=1
+
+Then, Theorem 4.3 follows from Proposition F.2 and Proposition F.3; Theorem 4.9 follows from Proposition F.2
+and Proposition F.4.
+
+F.3     Proof of Proposition F.2
+                                                2
+Claim. Let νi (x) ∝ exp(hi (x) − ∥x−m
+                                    2η
+                                       i∥
+                                          ) for i = 1, 2, where |hi | ≤ B. Then, for any µ,
+                                      h                                              ∥m1 − m0 ∥2 i
+                  DKL (µ ∥ ν1 ) ≤ 8e4B DKL (µ ∥ ν0 ) + Ex∼ν0 [(h1 (x) − h0 (x))2 ] +               .
+                                                                                         η
+                                                                      2
+Proof of Claim. Introduce νe(x) ∝ exp(h1 (x) − ∥x−m
+                                                  2η
+                                                     0∥
+                                                        ). Note that
+
+                                                                                   ∥m1 − m0 ∥2
+                                log(1 + Dχ2 (N(m0 , ηI) ∥ N(m1 , ηI))) =                       .
+                                                                                       η
+
+Therefore, using Lemma B.10, Lemma B.11, and the fact that log(1 + Ct) ≤ C log(1 + t) for t ≥ 0 and C ≥ 1,
+we know that for any x0 ,
+
+                                                                                                    ∥m1 − m0 ∥2
+                                                          ν ∥ ν1 )) ≤ 2DKL (µ ∥ νe) + e4B
+             DKL (µ ∥ ν1 ) ≤ 2DKL (µ ∥ νe) + log(1 + Dχ2 (e                                                     .
+                                                                                                        η
+
+Next, we note that we can write νe ∝ ν0 eh1 −h0 . Then, using Lemma B.13, we can bound
+
+                           DKL (µ ∥ νe) ≤ 4e2B DKL (µ ∥ ν0 ) + Eν0 [(h1 − h0 )2 ] ,
+                                                                                 
+
+
+which proves the claim.
+We now apply the claim with µ = ρk (· | x+ ), ν0 = ρ⋆k (· | x+ ), and ν1 = ρbk (· | x+ ), which yields
+
+            DKL (ρk (· | x+ ) ∥ ρbk (· | x+ )) ≲B DKL (ρk (· | x+ ) ∥ ρ⋆k (· | x+ )) + η ∥sk+1 (x+ ) − s⋆k+1 (x+ )∥2
+                                                    + Ex∼ρ⋆k (·|x+ ) [h(x | x+ )2 ] ,
+
+where
+                                                                                   ⋆
+                   h(x | x+ ) = E·|g(x+ ) ClipB (Wz,r,bx,x ) − E·|g⋆ (x+ ) ClipB (Wz,r,b
+                                                                                       x,x ) ∈ [−2B, 2B] .
+
+
+Next, we upper bound |h(x | x+ )|. By triangle inequality,
+
+      |h(x | x+ )| ≤ |E·|g(x+ ) ClipB (Wz,r,bx,x ) − E·|g⋆ (x+ ) ClipB (Wz,r,bx,x )|
+                                                                             ⋆
+                     + |E·|g⋆ (x+ ) ClipB (Wz,r,bx,x ) − E·|g⋆ (x+ ) ClipB (Wz,r,b
+                                                                                 x,x )|
+                                                                      
+                                            1                  1    
+                   ≤ 2BDTV N g⋆ (x+ ), ηI , N g(x+ ), ηI                                                      ⋆
+                                                                          + E·|g⋆ (x+ ) Clip2B (|Wz,r,bx,x − Wz,r,b
+                                                                                                                  x,x |) .
+                                            2                    2
+                                                     2
+We note that DTV N g⋆ (x+ ), 21 ηI , N g(x+ ), 12 ηI     ≤ 2η ∥s⋆k+1 (x+ ) − sk+1 (x+ )∥2 , and hence
+                                  
+
+
+ Ex∼ρ⋆k (·|x+ ) [h(x | x+ )2 ] ≤ 4η ∥s⋆k+1 (x+ ) − sk+1 (x+ )∥2 + 2 Ex∼ρ⋆k (·|x+ ) E·|g⋆ (x+ ) Clip2B (Wz,r,bx,x − Wz,r,b
+                                                                                                                    ⋆        2
+                                                                                                                        x,x ) .
+
+
+
+
+                                                                 37
+Next, we note that
+                                                             ⋆        2
+             Ex∼ρ⋆k (·|x+ ) E·|g⋆ (x+ ) Clip2B (Wz,r,bx,x − Wz,r,b
+                                                                 x,x )
+
+          ≤ e4B Er∼Unif([0,1]) Ex∼N(g⋆ (x+ ),ηI), xb∼N(g⋆ (x+ ), 1 ηI), z∼N(0,ηI)
+                                                                 2
+                                                  −2
+                                     Clip2B (σ ⟨γ̇z,r,bx (x), [Dk − D⋆k ](γz,r,bx (x)) − [Dk+1 − D⋆k+1 ](x+ )⟩)2
+          ≤ 20e4B Ex∼N(g⋆ (x+ ),ηI) min ησ −4 ∥[Dk − D⋆k ](x) − [Dk+1 − D⋆k+1 ](x+ )∥2 , 4B 2
+                                        
+
+          ≤ 20e8B Ex∼ρ⋆k (·|x+ ) min ησ −4 ∥[Dk − D⋆k ](x) − [Dk+1 − D⋆k+1 ](x+ )∥2 , 4B 2 ,
+                                    
+
+
+where the second line uses the Lemma F.1 that for any fixed r ∈ [0, 1], under the distribution of consideration,
+(γ̇z,r,bx (x), γz,r,bx (x)) are independent Gaussian such that γz,r,bx (x) ∼ N(g⋆ (x+ ), ηI) and
+
+                                                    γ̇z,r,bx (x) ∼ N(0, cr ηI) .
+
+Further, we can apply Lemma B.12 to get
+
+    Ex∼ρ⋆k (·|x+ ) min ησ −4 ∥[Dk − D⋆k ](x) − [Dk+1 − D⋆k+1 ](x+ )∥2 , 4B 2
+                      
+
+ ≤ 3 Ex∼ρk (·|x+ ) min ησ −4 ∥[Dk − D⋆k ](x) − [Dk+1 − D⋆k+1 ](x+ )∥2 , 4B 2 + 8B 2 DKL (ρk (· | x+ ) ∥ ρ⋆k (· | x+ )) .
+                       
+
+
+Combining the inequalities above immediately implies the desired upper bound.
+
+F.4      Proof of Proposition F.3
+Fix any ℓ ≥ 2, x+ ∈ Rd . By Lemma C.1,
+
+             D̄ℓ (ρk (· | x+ ) ∥ ρ⋆k (· | x+ )) ≤ Eℓ,x+
+                                                                                                 ⋆
+                                                                                                       b |−B)+ − 1]
+                   := e4B Er∼Unif([0,1]) Ex∼N(g⋆ (x+ ),ηI), xb∼N(g⋆ (x+ ), 1 ηI), z∼N(0,ηI) [e2ℓ(|Wz,r,x,x
+                                                                            2
+                                                                           ⋆    ′   ⋆
+                   ≤ e4B−2ℓB Ex′ ∼N(g⋆ (x+ ),ηI), w∼N(0,cr ηI) e2ℓ|⟨w,Dk (x )−Dk+1 (x+ )⟩|
+                   ≤ 2e4B−2ℓB Ex∼N(g⋆ (x+ ),ηI) exp 6ηℓ2 ∥D⋆k (x) − D⋆k+1 (x+ )∥2 .
+                                                                                      
+
+
+Now, we can proceed
+
+      Eℓ,x+ ≤ 2e8B−2ℓB Ex∼ρ⋆k (·|x+ ) exp 20ηℓ2 ∥D⋆k (x) − D⋆k+1 (x+ )∥2
+                                                                         
+                       q
+            ≤ 2e8B−2ℓB
+                                                                                                               
+                         1 + Dχ2 (ρk (· | x+ ) ∥ ρ⋆k (· | x+ )) Ex∼ρk (·|x+ ) exp 12ηℓ2 ∥D⋆k (x) − D⋆k+1 (x+ )∥2 ,
+
+and we also note that Dχ2 (ρk (· | x+ ) ∥ ρ⋆k (· | x+ )) ≤ E2,x+ ≤ Eℓ,x+ . This immediately gives Eℓ,x+ ≤
+q
+   ′
+  Eℓ,x +
+            ′
+         + Eℓ,x+
+                 , where we define
+
+                           ′
+                                := 8e16B−4ℓB Ex∼ρk (·|x+ ) exp 12ηℓ2 ∥D⋆k (x) − D⋆k+1 (x+ )∥2 .
+                                                                                             
+                          Eℓ,x+
+
+
+By definition, we know
+                             ′
+                                   ] = 8e16B−4ℓB Ex∼p,x+ ∼N(x,ηI) exp 12ηℓ2 ∥D⋆k (x) − D⋆k+1 (x+ )∥2 .
+                                                                                                    
+                 Ex+ ∼pk+1 [Eℓ,x +
+
+
+By Corollary E.4, we have the following bound with an absolute constant C > 0:
+                                                 ⋆
+                                                 ∥Dk (x) − Dk+1 (x+ )∥2
+                                                                        
+                           Ex∼p,x+ ∼N(x,ηI) exp             2             ≤ e d⋆ .
+                                                         Cσk+1
+
+                                σ2
+Therefore, as long as ℓ2 ≤ 12Cη
+                            k+1
+                                , we can upper bound
+
+                                           ′
+                                                 ] ≤ 8e16B exp −4ℓB + 12Cηℓ2 d⋆ /σk+1
+                                                                                  2
+                                                                                      
+                               Ex+ ∼pk+1 [Eℓ,x +
+                                                                                        .
+
+
+                                                                38
+                                        Bσ 2
+We then choose ℓ = min{ √σ12Cη   k+1      k+1
+                                      , 6Cηd ⋆
+                                               }. Note that as long as ℓ ≥ 8 + 3+log(1/δ)
+                                                                                   B      , we have shown that
+            ′
+Ex+ ∼pk+1 [Eℓ,x +
+                  ] ≤ 8e 16B−2Bℓ
+                                  ≤  1 and  hence
+
+                               Ex+ ∼pk+1 Dχ2 (ρk (· | x+ ) ∥ ρ⋆k (· | x+ )) ≤ 8e8B−Bℓ ≤ δ.
+
+
+                                                                    2
+Corollary F.5. There is a constant c > 0 such that as long as cη ≤ σk+1 ,
+
+                                   Ex+ ∼pk+1 D̄2 (ρk (· | x+ ) ∥ N(g⋆ (x+ ), ηI)) ≤ cecd⋆ ,
+
+Proof. Note that when B = 0, we have ρ⋆ (· | x+ ) = N(g⋆ (x+ ), ηI). Therefore, from our proof of Proposi-
+tion F.3 above, we can extract the following fact (by setting B = 0 and ℓ = 2):
+                                                                    q
+                              D̄2 (ρk (· | x+ ) ∥ N(g⋆ (x+ ), ηI)) ≤ Ex+ + Ex+ ,
+
+where we define
+                               Ex+ := 8 Ex∼ρk (·|x+ ) exp 48η∥D⋆k (x) − D⋆k+1 (x+ )∥2 .
+                                                                                     
+
+                             σ2
+Therefore, as long as η ≤ 48C
+                           k+1
+                               , Ex+ ∼pk+1 [Ex+ ] ≤ 8ed⋆ . This is the desired upper bound.
+
+
+F.5     Proof of Proposition F.4
+In the following, to make the presentation clearer, we write
+                              ⋆                −2
+                             Wz,r,b
+                                  x,x+ (x) = σ    ⟨γ̇z,r,bx (x), D⋆k (γz,r,bx (x)) − D⋆k+1 (x+ )⟩ .
+Then,
+                         log ρk (x | x+ ) − log ρ⋆k (x | x+ ) = const + Er,z τB (Wz,r,b
+                                                                                  ⋆
+                                                                                      x,x+ (x)) .
+
+Therefore,
+                                   ρk (x | x+ )       h
+                                                           ⋆                   ⋆
+                                                                                            i
+                          ∇x log    ⋆                          x,x+ (x) · hB (Wz,r,b
+                                                = Er,z ∇x Wz,r,b                   x,x+ (x)) ,
+                                   ρk (x | x+ )
+where
+                                                       
+                                                       1 ,
+                                                                  y >B,
+                                               hB (y) = 0 ,        y ∈ [−B, B] ,
+                                                       
+                                                        −1 ,       y < −B ,
+                                                       
+
+is the derivative of τB (y). By elementary calculation,
+                                     ′
+               σ 2 ∇Wz,r,b
+                     ⋆                   ⋆
+                         x,x+ (x) = ar (Dk (γz,r,b
+                                                           ⋆                 ⋆
+                                                 x (x)) − Dk+1 (x+ )) + ar ∇Dk (γz,r,b
+                                                                                     x (x)) · γ̇z,r,b
+                                                                                                    x (x) .
+
+
+By Lemma B.3 and Lemma B.4, we know that CLSI (ρ⋆k (· | x+ )) ≤ ηe4B . Hence,
+                                                                                      ρk (x | x+ ) 2
+                         DKL (ρk (· | x+ ) ∥ ρ⋆k (· | x+ )) ≲ η Ex∼ρk (·|x+ ) ∇ log                  .
+                                                                                      ρ⋆k (x | x+ )
+Taking expectation over x+ ∼ pk+1 gives
+                   Ex+ ∼pk+1 DKL (ρk (· | x+ ) ∥ ρ⋆k (· | x+ ))
+                                                                ⋆          2      ⋆
+                                                                                                      
+                        ≲ η Er∼Unif([0,1]) Ez,r,x,x+ ,bx ∥∇Wz,r,b x,x+ (x)∥ · I{|Wz,r,b
+                                                                                      x,x+ (x)| > B} ,
+
+where Ex+ ,x,z,bx is the expectation over x+ ∼ pk+1 , x ∼ ρk (· | x+ ), x    b ∼ N g⋆ (x+ ), 12 ηI , z ∼ N 0, 12 ηI .
+                                                                                                                  
+
+Fix any r ∈ [0, 1]. In Lemma F.6, we show that under the distribution of (z, x, x+ , x
+                                                                                     b),
+
+
+                                                              39
+   • the sub-exponential norm of ∥D⋆k (γz,r,bx (x)) − D⋆k+1 (x+ )∥2 is bounded by O(d⋆ σ 2 ),
+   • and the sub-exponential norm of ∥∇D⋆k (γz,r,bx (x)) γ̇z,r,bx (x)∥2/3 is bounded by O(η 1/3 d⋆ ).
+Therefore, for a sufficiently large constant C1 , we can set M1 = C1 σ −4 (d⋆ σ 2 log2 (1/δ) + d3⋆ η log3 (1/δ)) and
+bound
+                                              ⋆            2
+                                                  x,x+ (x)∥ − M1 )+ ≤ M1 δ .
+                                         E(∥∇Wz,r,b
+
+Therefore, it holds that
+
+               Ex+ ∼pk+1 DKL (ρk (· | x+ ) ∥ ρ⋆k (· | x+ )) ≲ ηM1 δ + Px+ ,x,z,bx |Wz,r,b
+                                                                                       ⋆
+                                                                                                         
+                                                                                           x,x+ (x)| > B
+
+                                                            ≲ d3⋆ δ + Px+ ,x,z,bx |Wz,r,b
+                                                                                    ⋆
+                                                                                                      
+                                                                                        x,x+ (x)| > B    .
+
+                                              
+Next, we bound Px+ ,x,z,bx |Wz,r,b
+                             ⋆
+                                 x,x+ (x)| > B   . Using Lemma E.1, we know that for any event E,
+
+                     Px∼ρk (·|x+ ) (E) ≤ ePx∼N(g⋆ (x+ ),ηI) (E) + Ee (ρk (· | x+ ) ∥ N(g⋆ (x+ ), ηI)).
+
+In the following, we denote ϵx+ := Ee (ρk (· | x+ ) ∥ N(g⋆ (x+ ), ηI)). Note that by Corollary E.5 and Assump-
+tion 4.6, we can bound
+
+                          Ex+ ∼pk+1 [ϵx+ ] ≲ d2⋆ (δ +       max
+                                                            2 ,σ 2
+                                                                        PYt ∼qt (∥∇mt (Yt )∥F ≥ LF )).                             (43)
+                                                        t∈[σk   k+1 ]
+
+
+
+
+Hence, we can bound
+                         ⋆
+                                             
+           Px+ ,x,z,bx |Wz,r,b
+                             x,x+ (x)| > B
+                                                                          ⋆
+        = Ex+ ∼pk+1 , xb∼N(g⋆ (x+ ), 1 ηI), z∼N(0, 1 ηI) Px∼ρk (·|x+ ) (|Wz,r,b
+                                                                              x,x+ (x)| > B)
+                                     2           2
+                                                                             ⋆
+        ≲ Ex+ ∼pk+1 Px∼N(g⋆ (x+ ),ηI), xb∼N(g⋆ (x+ ), 1 ηI), z∼N(0, 1 ηI) (|Wz,r,b
+                                                                                 x,x+ (x)| > B) + Ex+ ∼pk+1 [ϵx+ ]
+                                                        2                2
+                                                            −2
+        = Ex+ ∼pk+1 Px′ ∼N(g⋆ (x+ ),ηI), w∼N(0,cηI) (σ           |⟨w, D⋆k (x′ ) − D⋆k+1 (x+ )⟩| ≥ B) + Ex+ ∼pk+1 [ϵx+ ] ,
+
+where the last line uses Lemma F.1. Next, by Gaussian concentration, we know that under w ∼ N(0, cηI), it
+holds that
+                                                    p
+                  Pw (|⟨w, D⋆k (x) − D⋆k+1 (x+ )⟩| ≥ 2cη log(1/δ)∥D⋆k (x) − D⋆k+1 (x+ )∥) ≤ 2δ .
+
+Therefore, we can denote M2 = 8σ −2 B −1             η log(1/δ) and bound
+                                                 p
+
+                         ⋆
+                                           
+           Px+ ,x,z,bx |Wz,r,b
+                             x,x+ (x)| > B
+
+         ≲ Px+ ∼pk+1 , x∼N(g⋆ (x+ ),ηI) M2 ∥D⋆k (x) − D⋆k+1 (x+ )∥ ≥ 1 + δ + Ex+ ∼pk+1 [ϵx+ ]
+                                                                      
+
+         ≤ Px+ ∼pk+1 , x∼N(g⋆ (x+ ),ηI), x′ ∼ρk (·|x+ ) M2 ∥D⋆k (x) − D⋆k (x′ )∥ + M2 ∥D⋆k (x′ ) − D⋆k+1 (x+ )∥ ≥ 1
+                                                                                                                          
+
+            + δ + Ex+ ∼pk+1 [ϵx+ ]
+         ≤ Px+ ∼pk+1 , x∼N(g⋆ (x+ ),ηI), x′ ∼ρk (·|x+ ) (2M2 ∥D⋆k (x) − D⋆k (x′ )∥ ≥ 1)
+           + Px+ ∼pk+1 , x′ ∼ρk (·|x+ ) 2M2 ∥D⋆k (x′ ) − D⋆k+1 (x+ )∥ ≥ 1 + δ + Ex+ ∼pk+1 [ϵx+ ] ,
+                                                                              
+
+
+where the second line uses the triangle inequality.
+For the second probability, we can apply Corollary E.5 to show (note that under Eq. (42) we can guarantee
+(2M2 )2 ≥ 8LF η log(e/δ)) that
+  1         2
+
+
+
+    Px+ ∼pk+1 ,x′ ∼ρk (·|x+ ) 2M2 ∥D⋆k (x′ ) − D⋆k+1 (x+ )∥ ≥ 1 ≲ d2⋆ (δ +
+                                                               
+                                                                                     max
+                                                                                      2 ,σ 2
+                                                                                                  PYt ∼qt (∥∇mt (Yt )∥F ≥ LF )).
+                                                                                  t∈[σk   k+1 ]
+
+
+
+
+                                                                  40
+For the first probability, we can apply change-of-measure (Lemma E.1) again to get
+
+                          Px∼N(g⋆ (x+ ),ηI),x′ ∼ρk (·|x+ ) (2M2 ∥D⋆k (x) − D⋆k (x′ )∥ ≥ 1)
+                       ≤ ePx∼N(g⋆ (x+ ),ηI),x′ ∼N(g⋆ (x+ ),ηI) (2M2 ∥D⋆k (x) − D⋆k (x′ )∥ ≥ 1) + ϵx+ .
+
+Now, we express (using (9))
+                                     Z 1
+                                 π
+           D⋆k (x) − D⋆k (x′ ) =           ∇D⋆k (sin(πr/2)x + cos(πr/2)x′ ) · (cos(πr/2)x − sin(πr/2)x′ )dr.
+                                 2    0
+
+Note that with independent x, x′ ∼ N(g⋆ (x+ ), ηI), the random variable (sin(πr/2)x+cos(πr/2)x′ , cos(πr/2)x−
+sin(πr/2)x′ ) are independent Gaussian with marginal distribution N(g⋆ (x+ ), ηI) and N(0, ηI), respectively.
+Therefore, using Markov’s inequality, we bound
+
+    Px,x′ ∼N(g⋆ (x+ ),ηI) (2M2 ∥D⋆k (x) − D⋆k (x′ )∥ ≥ 1) ≤ Ex,x′ ∼N(g⋆ (x+ ),ηI) (2M2 ∥D⋆k (x) − D⋆k (x′ )∥ − 1)+
+                                                          ≤ Ex′′ ∼N(g⋆ (x+ ),ηI),w′ ∼N(0,ηI) (πM2 ∥∇D⋆k (x′′ )w′ ∥ − 1)+ .
+
+Further, we know the sub-exponential norm of ∥∇D⋆k (x)w′ ∥2/3 is bounded by O(d⋆ η 1/3 )q(by the third
+inequality of Lemma F.6 with r = 0). Therefore, by Lemma B.7, we can choose M3 = C3                                d3⋆ η log3 (1/δ),
+and it holds that
+
+                       Ex+ ∼pk+1 ,x∼N(g⋆ (x+ ),ηI),w′ ∼N(0,ηI) (πM2 ∥∇D⋆k (x)w′ ∥ − 1)+
+                 ≲ M2 M3 δ + Px+ ∼pk+1 ,x′ ∼N(g⋆ (x+ ),ηI),w′ ∼N(0,ηI) (πM2 ∥∇D⋆k (x′ )w′ ∥ ≥ 1) .
+                                                                                                
+
+                                                                    
+Note that Pw′ ∼N(0,ηI) ∥∇D⋆k (x′ )w′ ∥ ≥ 2∥∇D⋆k (x′ )∥F η log(1/δ) ≲ δ. Therefore, combining the inequalities
+                                                       p
+
+above, we get
+
+         Ex+ ∼pk+1 DKL (ρk (· | x+ ) ∥ ρ⋆k (· | x+ )) ≲ d5⋆ δ + d5⋆ ·      max
+                                                                            2 ,σ 2
+                                                                                        PYt ∼qt (∥∇mt (Yt )∥F ≥ LF )
+                                                                        t∈[σk   k+1 ]
+
+                                                          + d5⋆ · Px+ ∼pk+1 ,x′ ∼N(g⋆ (x+ ),ηI) (∥∇D⋆k (x′ )∥F ≥ LF ).
+
+Note that the distribution of x′ under x+ ∼ pk+1 , x′ ∼ N(g⋆ (x+ ), ηI) is exactly pek . This is the desired upper
+bound.
+Lemma F.6. Fix any r ∈ [0, 1].        We consider the joint distribution of x+ ∼ pk+1 , x ∼ ρk (· | x+ ),
+b ∼ N g⋆ (x+ ), 12 ηI , z ∼ N 0, 12 ηI . Then the following holds for an absolute constant c > 0:
+x
+
+    E exp c∥D⋆k (γz,r,bx (x)) − D⋆k+1 (x+ )∥2 ≤ ed⋆ ,     E exp cη −1/3 ∥∇D⋆k (γz,r,bx (x))γ̇z,r,bx (x)∥2/3 ≤ ed⋆ .
+                                                                                                          
+
+Further, for w ∼ N(0, ηI) and x′ ∼ N(g⋆ (x+ ), ηI), it holds that
+                                                                 
+                                   E exp cη −1/3 ∥∇D⋆k (x′ )w∥2/3 ≤ ed⋆ .
+
+Proof. By Corollary E.4, there is a constant c0 > 0 such that
+
+                          Ex+ ∼pk+1 ,x∼ρk (·|x+ ) exp 4c0 σ −2 ∥D⋆k (x′ ) − D⋆k+1 (x+ )∥2 ≤ ed⋆ ,
+                                                                                         
+
+                                              Ex+ ∼pk+1 ,x∼ρk (·|x+ ) exp(4c0 tr(∇D⋆k (x))) ≤ ed⋆ .
+
+We consider the following distributions of (x+ , x, x
+                                                    b, z):
+                                                                                     
+                                                                      1              1
+                P : x+ ∼ pk+1 ,      x ∼ ρk (· | x+ ), b ∼ N g⋆ (x+ ), ηI , z ∼ N 0, ηI ,
+                                                       x
+                                                                      2              2
+                                                                                        
+                                                                          1             1
+                Q : x+ ∼ pk+1 ,      x ∼ N(g⋆ (x+ ), ηI), xb ∼ N g⋆ (x+ ), ηI , z ∼ N 0, ηI .
+                                                                          2             2
+
+
+                                                              41
+Then, by Corollary F.5, we know D̄2 (P ∥ Q) ≤ ed⋆ . Further, under Q, we can apply Lemma F.1 to get
+EQ exp 2c0 σ −2 ∥D⋆k (γz,r,bx (x)) − D⋆k+1 (x+ )∥2 = Ex+ ∼pk+1 ,x′ ∼N(g⋆ (x+ ),ηI) exp 2c0 σ −2 ∥D⋆k (x′ ) − D⋆k+1 (x+ )∥2
+                                                                                                                          
+
+                                                    = EQ exp 2c0 σ −2 ∥D⋆k (x) − D⋆k+1 (x+ )∥2 .
+                                                                                                 
+
+Therefore, by χ2 -change-of-measure, we can show that
+                          EP exp c0 σ −2 ∥D⋆k (γz,r,bx (x)) − D⋆k+1 (x+ )∥2
+                                                                            
+                          q                                                                    
+                        ≤ (1 + D̄2 (P ∥ Q)) EQ exp 2c0 σ −2 ∥D⋆k (γz,r,bx (x)) − D⋆k+1 (x+ )∥2
+                          q                                                    
+                        ≤ (1 + ed⋆ ) EQ exp 2c0 σ −2 ∥D⋆k (x) − D⋆k+1 (x+ )∥2
+                        ≤ (1 + ed⋆ )3/4 EP exp 4c0 σ −2 ∥D⋆k (x) − D⋆k+1 (x+ )∥2 ≤ 1 + ed⋆ .
+                                                                                 
+
+A corollary of this argument is that we also have
+                                       EQ exp(c0 tr(∇D⋆k (γz,r,bx (x)))) ≤ 1 + ed⋆ .
+Then, denote w′ := γ̇z,r,bx (x), we know w′ ∼ N(0, cηI) is independent of γz,r,bx (x) under Q. Then, by
+Lemma B.5 we know that for any matrix A and δ ∈ (0, 1),
+                               PQ ∥Aw′ ∥2 ≤ c1 η(∥A∥2F + ∥A∥2op log(1/δ)) ≤ δ,
+                                                                         
+
+where c1 > 0 is an absolute constant. Therefore, by a union bound,
+                          PQ ∥∇D⋆k (γz,r,bx (x))w′ ∥2 ≤ c2 η(d⋆ + log(1/δ))2 log(1/δ) ≤ 2δ.
+                                                                                     
+
+By integration, this implies that there is an absolute constant c3 > 0 such that
+                                                                         
+                               EQ exp c3 η −1/3 ∥∇D⋆k (γz,r,bx (x))w′ ∥2/3 ≤ ed⋆ .
+
+Applying change-of-measure again, we see
+                                                                          
+                               1
+                       EP exp c3 η −1/3 ∥∇D⋆k (γz,r,bx (x))γ̇z,r,bx (x)∥2/3 ≤ 1 + ed⋆ .
+                               2
+An analogous argument also shows
+                                                                                    
+                      EP Ex′ ∼N(g⋆ (x+ ),ηI),w∼N(0,ηI) exp c4 η −1/3 ∥∇D⋆k (x′ )w∥2/3 ≤ 1 + ed⋆ .
+
+Combining the inequalities above completes the proof.
+
+
+
+G      Log-concave sampling
+Here, we apply Theorem 3.3 at each step of Algorithm 3 to sample from the RGO distribution. Note that
+Theorem 3.3 requires the choice of a point x+ which is close to proxηf (x0 ). For simplicity, we assume that
+this error is zero, which amounts to assuming that we have access to the proximal oracle for f . When f is
+β-smooth and h ≤ 1/(2β), then computation of the proximal map is a convex optimization problem, and
+error analysis can be done as in Altschuler and Chewi (2024). Otherwise, one could generalize the analysis to
+consider obtaining a stationary point of the proximal map optimization as in Fan et al. (2023).
+We recall the definitions of PI and LSI in Definition B.1 and Definition B.2.
+Theorem G.1. Let λ ≥ 2 be a fixed constant, and ε ∈ (0, 12 ]. Suppose that µ ∝ e−f and that f satisfies
+Assumption 3.2. Choose
+                                                                        1/(1+s)
+                       η −1 = C βs2 ds log(1/ε) + βs2 d−(1−s) log2 (1/ε)
+for a sufficiently large universal constant C = Cλ > 0. Let µ
+                                                            b denote the law of the output of Algorithm 3
+initialized at µ0 , where in each step the RGO is implemented by Algorithm 1 via Theorem 3.3. Then, the
+following holds.
+
+
+                                                            42
+   1. Suppose that µ satisfies a log-Sobolev inequality with constant CLSI (µ) < ∞, which can only hold if s = 1
+      (i.e., f is smooth). Then, Rλ (bµ ∥ µ) ≤ ε2 using at most
+
+              e κd1/2 log3/2 Rλ (µ0 ∥ µ) + κ log2 Rλ (µ0 ∥ µ)
+                                                             
+           N =O                                                        first-order queries in expectation ,
+                                 ε2                   ε2
+     where κ := CLSI (µ) β1 is the condition number.
+                                                                                           µ ∥ µ) ≤ ε2 using
+   2. Suppose that µ satisfies a Poincaré inequality with constant CPI (µ) < ∞. Then, Dχ2 (b
+      at most
+                                                                   1/(1+s)
+                 e CPI (µ) βs2/(1+s) ds/(1+s) log1/(1+s) 1 1 + log
+                                                                        (1/ε)      Dχ2 (µ0 ∥ µ) 
+              N =O                                                                 log
+                                                         ε          d(1−s)/s                ε2
+      first-order queries in expectation.
+                                                µ ∥ µ) ≤ ε2 using at most
+   3. Suppose that µ is log-concave. Then, DKL (b
+                                             2
+                       e βs2/(1+s) ds/(1+s) W2 (µ0 , µ)
+                                                       
+                    N =O                          2
+                                                               first-order queries in expectation .
+                                                ε
+
+Proof. This follows from tracking the error of the RGO implementation and choosing δ appropriately, exactly
+as in Altschuler and Chewi (2024), and is therefore omitted.
+
+
+This theorem can be generalized in several directions. One could assume that µ satisfies a Latała–Oleszkiewicz
+inequality which interpolates between Poincaré and log-Sobolev, as in Chen et al. (2022); Chewi et al.
+(2024). One could also consider RGO implementations under more complicated settings, such as composite
+settings (Fan et al., 2023). For brevity, we omit such extensions.
+
+
+
+
+                                                       43
+

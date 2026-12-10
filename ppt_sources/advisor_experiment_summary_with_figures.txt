@@ -1,0 +1,224 @@
+                   GPT-2 跨层 Hidden-state Replacement
+                          可靠性边界实验总结
+                                         研究定位、关键实验、主要结论与当前局限
+
+
+ 1. 研究定位
+ 当前工作不把跨层 hidden-state prediction 直接包装成一个可部署的 token-level 加速系统，而是将其作为一种
+ activation replacement probe：在显式输出风险预算下，测量 Transformer 中间层 hidden state
+ 有多少可以被安全替代，并分析这种可替代性如何随 layer position、skip distance 和 token-level properties
+ 变化。
+ ●     哪些层段更可替代？
+ ●     哪些 token 更安全？
+ ●     learned risk gate 是否比 random 更有效？
+ ●     距离 oracle 上限还有多远？
+ ●     replacement failure 主要由什么因素解释？
+
+
+ 2. Layer-pair Sweep：层段选择不是任意的
+ 首先用 linear predictor 做 layer-pair sweep，评估不同 source/target layer 的 fixed-skip CE
+ delta。结果显示，可替代性强烈依赖 skip distance 和 layer position。
+
+
+
+
+                  图1：Linear layer-pair sweep。颜色和数值表示 fixed-skip CE delta，越低代表替代越安全。
+
+           主要发现:
+           distance=1 整体较安全
+           distance=2 明显变难，但 h4->h6 / h6->h8 较稳
+           distance=3/4 质量显著恶化
+
+  Layer pair                   CE delta       结论
+
+  h6->h8                       0.112          distance=2 中最稳
+
+  h4->h6                       0.120          同样较稳
+
+
+
+GPT-2 Cross-layer Replaceability Probe                                                1
+  h2->h4                       0.161            早层更脆弱
+
+  h8->h10                      0.160            晚层更接近输出决策
+
+
+ 3. Random / Learned / Oracle Frontier
+ 在 validation-calibrated CE budget 下，比较 random、learned gate 和 calibrated oracle。阈值均在
+ calibration split 上选择，再固定到 test split，避免在测试集上调参。
+
+  方法                    排序依据                         含义
+
+  random                随机分数                         随机选择 token 替代
+
+  learned               risk gate 的 pred_risk        实际可用的轻量风险排序
+
+                        calibration split 上真实
+  oracle                                             分析上限，不是可部署策略
+                        CE_delta
+
+
+
+
+            图2：全量 random / learned / oracle frontier，阴影为 test-token bootstrap 95% confidence interval。
+
+
+
+
+GPT-2 Cross-layer Replaceability Probe                                                                   2
+ 代表层段 h6->h8
+
+
+
+
+                图3：h6->h8 代表层段 frontier。learned gate 稳定优于 random，但距离 oracle 仍有明显 gap。
+
+  Predictor                    Random      Learned          Oracle
+
+  linear                       37.6%       56.4%            96.7%
+
+  ffn                          40.6%       59.4%            96.7%
+
+  tiny_transformer             47.1%       64.5%            97.7%
+
+ 结论：可替代 token 大量存在；learned gate 能恢复一部分 oracle
+ frontier，但尚未充分捕捉所有可替代性结构。
+
+
+
+
+GPT-2 Cross-layer Replaceability Probe                                                  3
+ 4. Risk Decile：Gate 的分数有排序意义
+ 将 test tokens 按 learned gate 的 pred_risk 从低到高分成 10 个 decile，统计每个 decile 的真实 CE delta
+ 和 top1 change。
+
+
+
+
+                 图4：Risk decile 分析。多数设置中，predicted-risk decile 越高，真实 mean CE delta 越高。
+
+ 平均 Spearman 相关约为 0.901，说明 gate 的分数主要具备 ranking / discrimination
+ ability。它能较好地区分更安全和更危险的 token，但不等价于严格数值校准。
+
+
+
+
+GPT-2 Cross-layer Replaceability Probe                                                   4
+ 5. Token Bucket：哪些 token 更容易失败？
+ 进一步按 token 属性分桶，分析 replacement failure 的结构。q1/q2/q3/q4
+ 表示按对应特征从低到高分成四个四分位桶。
+
+
+
+
+                           图5：h6->h8 代表层段的 token bucket 风险分析。纵轴为 mean CE delta。
+
+          full_ce_bucket:
+          q1 = full CE 最低，即原模型最容易预测的 token
+          q4 = full CE 最高，即原模型最难预测的 token
+
+          pred_risk_bucket:
+          q1 = gate 预测风险最低
+          q4 = gate 预测风险最高
+
+ 重要现象：full_ce_bucket 中 q1 反而风险最高，q4 风险最低甚至为负。这说明原模型本来预测得很准的
+ token，被 replacement 后更容易受伤；原模型本来很难预测的 token，额外 CE 增量未必更大。
+
+
+
+
+GPT-2 Cross-layer Replaceability Probe                                            5
+ 6. Token Frequency 与 Feature Correlation
+
+
+
+
+                       图6：Token frequency bucket 风险。低频 token 明显更容易受 replacement 影响。
+
+  Frequency bucket              Mean CE delta   解释
+
+  rare                          +0.294          最容易受损
+
+  medium                        +0.249          中等风险
+
+  frequent                      +0.087          更稳定
+
+
+
+
+                       图7：单个特征与 replacement risk 的 Spearman 相关。传统不确定性指标解释有限。
+
+ 平均相关显示 pred_risk vs CE_delta 为 +0.081，full CE vs CE_delta 为 -0.231，entropy 和 margin
+ 的相关也较弱。这表明 replacement failure 不是简单由单个不确定性指标解释。
+
+
+
+
+GPT-2 Cross-layer Replaceability Probe                                                 6
+ 7. Failure Predictor Ablation：hidden error 单独不够
+ 训练轻量 logistic failure predictor，目标为 risky = 1[CE_skip - CE_full > 0]，比较不同 feature group 的
+ test AUC。
+
+
+
+
+                图8：Pooled failure predictor ablation。uncertainty + token properties 基本接近最强特征组合。
+
+  Feature group                               AUC
+
+  hidden_only                                 0.535
+
+  gate_score_only                             0.536
+
+  uncertainty_only                            0.651
+
+  token_props_only                            0.591
+
+  uncertainty_plus_token                      0.710
+
+  all_no_gate                                 0.711
+
+  all_with_gate                               0.711
+
+
+
+
+GPT-2 Cross-layer Replaceability Probe                                                            7
+                 图9：Per-setting failure prediction AUC heatmap。不同层段和 predictor 下的结论基本一致。
+
+ 结论：hidden-state deviation 单独解释力很弱，output uncertainty 明显更强，token properties
+ 提供额外解释力。replacement failure 不是单纯的 hidden prediction error 问题，而是与输出决策敏感性和
+ token-level lexical structure 强相关。
+
+
+
+
+GPT-2 Cross-layer Replaceability Probe                                                     8
+ 8. 当前整体结论
+ ●     Transformer 中间层可替代性具有结构性，受 layer position 和 skip distance 明显影响。
+ ●     可替代 token 大量存在，calibrated oracle frontier 很高。
+ ●     learned gate 明显优于 random，但与 oracle 仍有 gap。
+ ●     风险分数具有排序意义，predicted risk decile 与真实 CE_delta 基本单调对应。
+ ●     failure mechanism 不能只看 hidden error，output uncertainty、token type、token frequency 更有解释力。
+
+
+ 9. 当前局限
+ ●     当前 token-level gate evaluation 是 metric-level counterfactual selection，不是真实 token-sparse mixed
+       execution engine。
+ ●     CE/PPL 是 teacher-forcing 指标，不完全等价于自由生成质量。
+ ●     实验主要基于 GPT-2 small 和 WikiText-103，模型和数据规模仍有限。
+ ●     predictor / gate 的真实计算开销尚未转化为系统级 speedup。
+ ●     oracle 只是分析上限，不是可部署策略。
+
+
+ 10. 一句话总结
+ 本文将跨层 hidden-state prediction 作为一种受控的 activation replacement probe，用于测量 Transformer
+ 中间层计算在显式输出风险预算下的可替代性边界。实验表明，可替代性受到层位置、跳跃距离和 token-level
+ 属性的系统影响；learned risk gate 能恢复一部分 oracle frontier，但 replacement failure
+ 主要由输出决策敏感性和 token lexical structure 解释，而不是 hidden-state error alone。
+
+
+
+
+GPT-2 Cross-layer Replaceability Probe                                                                  9
+
